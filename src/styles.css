@@ -122,6 +122,7 @@ tbody tr.selected th { box-shadow: 3px 0 #347553 inset; }
 .status.review, .status.hold { background: #faeed1; color: #745110; }
 .status.approved, .status.replied { background: #def2e6; color: #225d40; }
 .status.contacted, .status.followed { background: #e2eef4; color: #2f536c; }
+.status.reply_review { background: #e0edff; color: #214c84; }
 .status.failed { background: #fae6e2; color: #922f24; }
 .status.running { background: #ece9f7; color: #53447a; }
 .row-arrow { color: #5e7668; }
@@ -166,6 +167,12 @@ tbody tr.selected th { box-shadow: 3px 0 #347553 inset; }
 .draft-evidence { background: #f7f9f4; border-left: 2px solid #7baa91; padding: 6px 8px; margin-top: 6px; color: var(--muted); overflow-wrap: anywhere; font-size: 11.5px; }
 .calendar-form { margin-top: 10px; }
 .reply-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; }
+.panel-body > .decision:first-child { margin-top: 0; padding: 0 0 13px; border-top: 0; border-bottom: 1px solid var(--line); margin-bottom: 13px; }
+.reply-form { display: grid; gap: 8px; }
+.reply-plan { padding: 12px; border: 1px solid #b8d9cb; background: #eff8f3; border-radius: 10px; }
+.reply-plan strong, .reply-plan small { display: block; }
+.reply-plan small { color: #475e53; margin-bottom: 4px; }
+.reply-plan p { margin: 6px 0; }
 .intake-dialog { border: 1px solid #a5c0af; border-radius: 18px; padding: 0; width: min(calc(100vw - 30px), 500px); max-height: calc(100dvh - 30px); box-shadow: 0 20px 80px #102b2455; color: var(--ink); }
 .intake-dialog::backdrop { background: #163a3290; }
 .intake-content { display: grid; gap: 13px; padding: 20px; }

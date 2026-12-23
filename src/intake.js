@@ -142,6 +142,9 @@ export function exportQueue(records) {
     recommendation: record.assessment?.label ?? '',
     evidence_match: record.assessment?.semantic?.label ?? '',
     approved_invitation: record.draft ?? '',
+    creator_reply: record.replyText ?? '',
+    reply_intent: record.replyAnalysis?.intent ?? '',
+    suggested_reply_action: record.replyAnalysis?.title ?? '',
     reviewer_note: record.decisionNote ?? '',
   })), { escapeFormulae: true });
 }

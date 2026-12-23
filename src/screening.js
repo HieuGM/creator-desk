@@ -1,3 +1,5 @@
+import { evidenceConcern } from './signals.js';
+
 const cleanHandle = (handle) => handle.trim().replace(/^@+/, '').toLowerCase();
 const cleanCopy = (copy) => copy.trim().toLowerCase().replace(/\s+/g, ' ');
 const day = 86_400_000;
@@ -18,7 +20,7 @@ export function contactBlock(record, records) {
   return null;
 }
 
-export function assessCreator(record, records, brief, semantic = null) {
+export function assessCreator(record, records, brief, semantic) {
   const observed = Date.parse(record.observedOn);
   const age = record.observedOn ? Math.floor((Date.parse(evidenceReferenceDate(record, brief)) - observed) / day) : null;
   if (age !== null && (!Number.isFinite(age) || age < 0 || new Date(observed).toISOString().slice(0, 10) !== record.observedOn)) {
@@ -27,9 +29,13 @@ export function assessCreator(record, records, brief, semantic = null) {
 
   const block = contactBlock(record, records);
   const hasClip = Boolean(record.sampleNote.trim());
-  const clipFit = hasClip && brief.topics.includes(record.topic) && brief.formats.includes(record.format);
+  const taggedClip = hasClip && brief.topics.includes(record.topic) && brief.formats.includes(record.format);
+  const concern = hasClip ? evidenceConcern(record.sampleNote) : '';
+  const mismatch = taggedClip && semantic?.aligned === false;
+  const needsCorroboration = taggedClip && semantic === null;
+  const clipFit = taggedClip && !concern && !mismatch && !needsCorroboration;
   const allowsModel = (!record.topic || brief.topics.includes(record.topic)) && (!record.format || brief.formats.includes(record.format));
-  const modelFit = hasClip && allowsModel && semantic?.aligned === true;
+  const modelFit = hasClip && allowsModel && !concern && semantic?.aligned === true;
   const hasBackground = Boolean(record.background && record.profileNote.trim());
   const backgroundFit = hasBackground && brief.backgrounds.includes(record.background);
   const recent = age !== null && age <= 30;
@@ -45,10 +51,18 @@ export function assessCreator(record, records, brief, semantic = null) {
       : (age === null ? 'Capture date missing. Verify that the evidence is current.' : `Observed ${age} days before review. Refresh the evidence.`)),
     block
       ? check('Contact history', 'concern', block.reason)
-      : check('Contact history', 'good', 'No exact handle collision on this channel or opt-out in the sample queue.'),
+      : check('Contact history', 'good', 'No exact handle collision on this channel or opt-out in this workspace.'),
   ];
   if (block) return { label: block.label, tone: 'concern', next: block.reason, checks, priority: 1 };
   if (!recent) return { label: 'Refresh evidence', tone: 'caution', next: 'Find a current clip or profile signal before approving an invitation.', checks, priority: 2, semantic };
+  if (concern || mismatch) {
+    const next = concern || `The scout tags and clip note disagree. The closest comparison was ${semantic.label.toLowerCase()}. Verify the clip before approving outreach.`;
+    return { label: 'Verify clip evidence', tone: 'caution', priority: 3, checks, semantic, next };
+  }
+  if (needsCorroboration && !backgroundFit) {
+    return { label: 'Verify clip evidence', tone: 'caution', priority: 3, checks, semantic,
+      next: 'The scout tags fit the brief. Check the clip itself for a relevant walkthrough before approving.' };
+  }
   if (clipFit || modelFit || backgroundFit) {
     const modelChangedAction = modelFit && !clipFit && !backgroundFit;
     return {
@@ -115,16 +129,16 @@ export function outreachUpdate(record, records, action, copy = '', now = Date.no
         title: manual ? 'Follow-up logged' : 'Follow-up simulated', detail: message,
       };
     case 'reply':
-      if (block || !['contacted', 'followed'].includes(record.status)) return null;
+      if (block || !['contacted', 'followed', 'reply_review'].includes(record.status)) return null;
       return {
         status: 'replied', followUpDue: false,
         title: manual ? 'Interested reply logged' : 'Sample reply logged', detail: 'Growth can arrange a quick call.',
       };
     case 'decline':
-      if (!['contacted', 'followed'].includes(record.status)) return null;
+      if (!['contacted', 'followed', 'reply_review'].includes(record.status)) return null;
       return { status: 'pass', followUpDue: false, title: 'Declined reply logged', detail: 'This outreach sequence is closed.' };
     case 'optout':
-      if (record.optedOut || !['approved', 'contacted', 'followed', 'replied'].includes(record.status)) return null;
+      if (record.optedOut || !['approved', 'contacted', 'followed', 'reply_review', 'replied'].includes(record.status)) return null;
       return { status: 'pass', optedOut: true, followUpDue: false, title: 'Opt-out recorded', detail: 'Future outreach for this account is blocked.' };
     default:
       return null;

@@ -4,7 +4,7 @@ export const program = {
   topics: ['study skills', 'campus life', 'student productivity'],
   formats: ['face-to-camera', 'voiceover demo'],
   backgrounds: ['Media & communications', 'Campus community', 'Short-form video'],
-  rubric: 'v3.0',
+  rubric: 'v4.0',
   asOf: '2026-12-22',
 };
 
@@ -27,8 +27,8 @@ export const candidates = [
     id: 'c03', name: 'Nina Torres', handle: '@nina.notes', platform: 'Facebook', color: 'lavender',
     background: '', profileNote: '',
     topic: '', format: '', observedOn: '2026-12-14',
-    sampleTitle: 'What’s on my desk before finals',
-    sampleNote: 'Nina speaks directly to camera and shows her campus study desk and course notes before finals.',
+    sampleTitle: 'How I plan finals week',
+    sampleNote: 'Nina walks through her course timetable, turns each exam topic into a short study block, and shows how she schedules review between classes.',
   },
   {
     id: 'c04', name: 'Owen Bell', handle: '@owen.moves', platform: 'TikTok', color: 'sky',

@@ -1,13 +1,7 @@
 import { AutoModel, BertTokenizer, env, FeatureExtractionPipeline } from '@huggingface/transformers';
+import { clipExamples, decisiveMatch, replyExamples } from './signals.js';
 
-const examples = [
-  ['Study routine', 'A university student breaks down a study routine for finals, revises for an exam, or shows their organization and productivity habits.', true],
-  ['Practice and recall', 'A student makes flashcards, quizzes themselves, turns lecture slides into practice questions and explains an active recall technique.', true],
-  ['Campus life', 'A student films everyday college life between classes and shows their real workspace, course notes or study desk.', true],
-  ['Fitness content', 'A gym workout montage shows lifting, exercises, gym equipment and fitness routines without course material.', false],
-  ['General lifestyle content', 'A creator makes short fashion, food, entertainment or general lifestyle videos without a student or study focus.', false],
-];
-let setup;
+let setup, clipReferences, replyReferences;
 
 async function load(base) {
   env.allowLocalModels = true;
@@ -28,32 +22,40 @@ async function load(base) {
   ]);
   const tokenizer = new BertTokenizer(vocabulary, tokenizerConfig);
   const encode = new FeatureExtractionPipeline({ task: 'feature-extraction', model, tokenizer });
-  const references = (await encode(examples.map(([, text]) => text), { pooling: 'mean', normalize: true })).tolist();
-  return { encode, references };
+  return async (text) => (await encode(text, { pooling: 'mean', normalize: true })).tolist();
 }
 
-self.onmessage = async ({ data: { clips, base } }) => {
+self.onmessage = async ({ data: { task, clips, options, text, base } }) => {
   try {
     setup ??= load(base);
-    const { encode, references } = await setup;
+    const vectorize = await setup;
+    if (task === 'reply') {
+      replyReferences ??= await vectorize(replyExamples.map(([, example]) => example));
+      const [vector] = await vectorize(text);
+      const match = decisiveMatch(vector, replyReferences, replyExamples, .32, .045);
+      self.postMessage({ result: match?.label ?? 'review' });
+      return;
+    }
+    clipReferences ??= await vectorize(clipExamples.map(([, example]) => example));
+    if (task === 'evidence') {
+      const vectors = await vectorize(options);
+      const matches = vectors.map((vector, index) => ({
+        ...decisiveMatch(vector, clipReferences, clipExamples, .32, .045), index,
+      })).filter((match) => match.group).sort((a, b) => b.similarity - a.similarity);
+      const best = matches[0];
+      self.postMessage({ result: best ? { index: best.index, label: best.label } : null });
+      return;
+    }
     const result = {};
     for (const { id, text } of clips) {
-      const [clip] = (await encode(text, { pooling: 'mean', normalize: true })).tolist();
-      const ranked = references.map((reference, index) => ({
-        label: examples[index][0],
-        aligned: examples[index][2],
-        similarity: reference.reduce((dotProduct, value, dimension) => dotProduct + value * clip[dimension], 0),
-      })).sort((left, right) => right.similarity - left.similarity);
-      const first = ranked[0];
-      const competingSide = ranked.find((candidate) => candidate.aligned !== first.aligned);
-      result[id] = first.similarity >= .32 && first.similarity - competingSide.similarity >= .05
-        ? { label: first.label, aligned: first.aligned }
-        : null;
+      const [vector] = await vectorize(text);
+      const match = decisiveMatch(vector, clipReferences, clipExamples, .32, .05);
+      result[id] = match ? { label: match.label, aligned: match.group } : null;
       self.postMessage({ progress: Object.keys(result).length, total: clips.length });
     }
     self.postMessage({ result });
   } catch (error) {
-    console.warn('Local clip model unavailable', error);
+    console.warn('Local model unavailable', error);
     self.postMessage({ unavailable: true });
   }
 };

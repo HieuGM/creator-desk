@@ -3,7 +3,8 @@ import test from 'node:test';
 import { program, candidates } from './src/data.js';
 import { assessCreator, draftInvitation, initializeRecords, outreachUpdate, repeatedCopy } from './src/screening.js';
 import { applyIntake, exportQueue, parseIntake } from './src/intake.js';
-import { validateOpening } from './src/drafting.js';
+import { composeOutreach, outreachEvidence } from './src/drafting.js';
+import { replyPlan } from './src/replies.js';
 import { quickCallFile } from './src/calendar.js';
 
 function read(id) {
@@ -24,7 +25,7 @@ test('one current clip can justify outreach with unconfirmed background', () => 
   assert.match(model.checks.find(({ label }) => label === 'Profile signal').description, /unconfirmed/);
   assert.equal(assessCreator({ ...nina, format: 'montage' }, candidates, program, fit).label, 'Find a stronger signal');
   assert.equal(assessCreator({ ...nina, optedOut: true }, candidates, program, fit).label, 'Do not contact');
-  assert.equal(assess('c04').label, 'Find a stronger signal');
+  assert.equal(assess('c04').label, 'Verify clip evidence');
   assert.equal(assess('c05', { sampleNote: '' }).label, 'Contact suggested');
   assert.equal(initializeRecords(candidates, program)[0].status, 'review');
 });
@@ -125,11 +126,34 @@ test('manual outreach never advances time and opt-out closes the handoff', () =>
   assert.equal(outreachUpdate(optOut, candidates, 'reply'), null);
 });
 
-test('writing guard uses observed details and rejects invented claims', () => {
-  const evidence = 'Voiceover shows lecture slides and flashcards for practice.';
-  assert.equal(validateOpening('I liked how you turned lecture slides into flashcards.', evidence), 'I liked how you turned lecture slides into flashcards.');
-  assert.equal(validateOpening('I liked how you made 12 tutoring guides from lecture slides.', evidence), null);
-  assert.equal(validateOpening('I liked how you borrowed lecture slides and flashcards.', evidence), null);
+test('originality concerns and contradictory evidence override optimistic tags', () => {
+  const repost = { ...read('c05'), sampleNote: 'This account reposts another creator. No original demo.' };
+  assert.equal(assessCreator(repost, candidates, program, { label: 'Practice and recall', aligned: true }).label, 'Verify clip evidence');
+  assert.equal(assessCreator(read('c05'), candidates, program, { label: 'Fitness content', aligned: false }).label, 'Verify clip evidence');
+  assert.equal(assessCreator({ ...read('c05'), profileNote: '' }, candidates, program, null).label, 'Verify clip evidence');
+  assert.equal(assessCreator(read('c05'), candidates, program, null).label, 'Contact suggested');
+});
+
+test('outreach needs an exact source observation and a matching pitch angle', () => {
+  const record = { ...read('c05'), sampleNote: 'See https://example.org. Voiceover shows flashcards for practice.' };
+  const notes = outreachEvidence(record);
+  assert.deepEqual(notes, ['Voiceover shows flashcards for practice.']);
+  assert.equal(composeOutreach(record, notes, { index: 3, label: 'Practice and recall' }), null);
+  const draft = composeOutreach(record, notes, { index: 0, label: 'Practice and recall' });
+  assert.equal(draft.evidence, notes[0]);
+  assert.match(draft.copy, /self-test viewers could try/);
+  assert.match(draft.copy, /15-minute call/);
+  assert.doesNotMatch(draft.copy, /example.org/);
+});
+
+test('reply review pauses follow-up and preserves reviewer control', () => {
+  const record = { ...read('c05'), status: 'reply_review', followUpDue: true };
+  assert.equal(outreachUpdate(record, candidates, 'followup', 'Another touch'), null);
+  assert.equal(outreachUpdate(record, candidates, 'reply').status, 'replied');
+  assert.equal(outreachUpdate(record, candidates, 'optout').optedOut, true);
+  assert.equal(replyPlan('Please stop messaging me.', 'interested').intent, 'optout');
+  assert.equal(replyPlan('Thanks for the note.', 'optout').intent, 'review');
+  assert.equal(replyPlan('I will think about it.').intent, 'review');
 });
 
 test('calendar export has the correct duration and escapes titles', () => {

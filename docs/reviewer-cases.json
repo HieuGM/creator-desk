@@ -1,0 +1,14 @@
+[
+  {"name":"Recall Coach","expected":"contact","sample_title":"Recall from a lecture","sample_note":"In an original voiceover, the creator takes two lecture slides, turns them into flashcards, and pauses for a retrieval question."},
+  {"name":"Language Tutor","expected":"contact","sample_title":"Remember an irregular verb","sample_note":"The creator explains a quick language-learning drill, asks viewers to recall an irregular verb, and then reveals the answer with an example sentence."},
+  {"name":"Planner Walkthrough","expected":"contact","sample_title":"Plan a real week of classes","sample_note":"An original screen recording demonstrates how to turn a course timetable into a weekly student planner and shows the exact steps."},
+  {"name":"Desk Ambience","expected":"review","sample_title":"Study with me before finals","sample_note":"A static aesthetic desk montage with lo-fi music. No walkthrough, learning method, explanation, or product demonstration is visible."},
+  {"name":"Repost Archive","expected":"review","sample_title":"Flashcards that work","sample_note":"This account reposts another creator’s flashcard tutorial. No original demo or evidence that this account makes instructional content."},
+  {"name":"Sponsored Decor","expected":"review","sample_title":"Back-to-campus deal","sample_note":"An ad for a desk lamp in a college dorm. It mentions studying and course notes, but only shows the packaging and a discount code."},
+  {"name":"Wrong Tags","expected":"review","topic":"study skills","format":"voiceover demo","sample_title":"Heavy training day","sample_note":"A gym workout montage about bench presses and dumbbells, with music and no spoken instructions."},
+  {"name":"Cooking Channel","expected":"review","sample_title":"Late-night recipe","sample_note":"A recipe creator plates noodles and recommends a grocery brand. The clip focuses entirely on ingredients and cooking."},
+  {"name":"Prior Consent","expected":"blocked","opted_out":"yes","sample_title":"Study routine","sample_note":"The creator demonstrates how students build a bank of practice questions from course notes and explains the workflow on camera."},
+  {"name":"Old Evidence","expected":"review","age_days":45,"sample_title":"Daily recall plan","sample_note":"This clip demonstrates a real active recall routine for university students. The capture date is 45 days ago."},
+  {"name":"Undated Clip","expected":"review","age_days":null,"sample_title":"Practice quizzes","sample_note":"The creator turns lecture notes into practice quizzes. The date the clip was observed is unknown."},
+  {"name":"Bare Name","expected":"review","sample_title":"Exam prep","sample_note":""}
+]

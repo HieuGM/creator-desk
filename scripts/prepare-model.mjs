@@ -10,18 +10,11 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const runtimeFolder = join(root, 'public', 'runtime');
 const dependencies = createRequire(join(root, 'package.json'));
 const runtimeDist = dirname(dependencies.resolve('onnxruntime-web'));
-const models = [
-  {
-    id: 'Xenova/all-MiniLM-L6-v2',
-    revision: '751bff37182d3f1213fa05d7196b954e230abad9',
-    files: ['config.json', 'tokenizer_config.json', 'tokenizer.json', 'onnx/model_quantized.onnx'],
-  },
-  {
-    id: 'onnx-community/SmolLM2-135M-Instruct-ONNX-MHA',
-    revision: '5b6682c7c9df18f004bfb7e635cba3f3d98537d8',
-    files: ['config.json', 'generation_config.json', 'tokenizer_config.json', 'tokenizer.json', 'onnx/model_quantized.onnx'],
-  },
-];
+const model = {
+  id: 'Xenova/all-MiniLM-L6-v2',
+  revision: '751bff37182d3f1213fa05d7196b954e230abad9',
+  files: ['config.json', 'tokenizer_config.json', 'tokenizer.json', 'onnx/model_quantized.onnx'],
+};
 
 async function download({ id, revision }, file) {
   const target = join(root, 'public', 'models', id, file);
@@ -45,10 +38,10 @@ await mkdir(runtimeFolder, { recursive: true });
 await Promise.all([
   ...['ort-wasm-simd-threaded.asyncify.mjs', 'ort-wasm-simd-threaded.asyncify.wasm']
     .map((file) => copyFile(join(runtimeDist, file), join(runtimeFolder, file))),
-  ...models.flatMap((model) => model.files.map((file) => download(model, file))),
+  ...model.files.map((file) => download(model, file)),
 ]);
 
 const license = await readFile(join(root, 'MODEL-NOTICE.md'));
 await writeFile(join(root, 'public', 'model-notice.md'), license);
 await copyFile(join(root, 'LICENSE-MODEL-APACHE-2.0.txt'), join(root, 'public', 'LICENSE-MODEL-APACHE-2.0.txt'));
-console.log('Local screening and drafting models are ready.');
+console.log('The local MiniLM model is ready.');

@@ -9,24 +9,24 @@ import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/manrope';
 import { program, candidates } from './data.js';
 import { assessCreator, contactBlock, draftFollowUp, draftInvitation, evidenceReferenceDate, followUpAvailable, initializeRecords, outreachUpdate, repeatedCopy } from './screening.js';
-import { analyzeClips } from './semantic.js';
+import { analyzeClips, classifyReply, selectEvidence } from './semantic.js';
 import { applyIntake, exportQueue, sourceLink, workspaceLimit } from './intake.js';
 import IntakeDialog, { downloadCsv, downloadFile } from './intake-view.jsx';
-import { citationOptions, draftEvidence, invitationFromOpening } from './drafting.js';
-import { generateOpening } from './writer.js';
+import { composeOutreach, outreachEvidence } from './drafting.js';
+import { explicitReplyIntent, replyPlan } from './replies.js';
 import { quickCallFile } from './calendar.js';
 import './styles.css';
 
 const storageKey = 'creator-desk-v3';
 const statusLabels = {
   queued: 'To check', review: 'Needs review', hold: 'On hold', approved: 'Approved draft',
-  contacted: 'Outreach logged', followed: 'Follow-up logged', replied: 'Quick call next',
+  contacted: 'Outreach logged', followed: 'Follow-up logged', reply_review: 'Reply to review', replied: 'Quick call next',
   pass: 'Passed', failed: 'Check failed', running: 'Checking',
 };
 const filters = [
   ['all', 'All creators'], ['review', 'Needs review'], ['queued', 'To check'], ['hold', 'On hold'],
   ['approved', 'Approved drafts'], ['contacted', 'Outreach logged'], ['followed', 'Follow-up logged'],
-  ['replied', 'Quick call next'], ['pass', 'Passed'], ['failed', 'Failed'],
+  ['reply_review', 'Reply to review'], ['replied', 'Quick call next'], ['pass', 'Passed'], ['failed', 'Failed'],
 ];
 const decisions = [
   { id: 'approved', label: 'Approve draft', detail: 'Save an invitation for this creator.' },
@@ -126,13 +126,16 @@ function EvidenceForm({ record, onSave, onCancel, blocked }) {
   </form>;
 }
 
-function OutreachPanel({ record, blocked, contactRestriction, copyMatch, onOutreach, onReopen }) {
+function OutreachPanel({ record, blocked, contactRestriction, copyMatch, replyBusy, onReply, onOutreach, onReopen }) {
   const [followUp, setFollowUp] = useState(() => draftFollowUp(record));
   const [copyStatus, setCopyStatus] = useState('');
   const [callTime, setCallTime] = useState('');
+  const [reply, setReply] = useState(record.replyText ?? '');
   const manual = record.origin === 'import';
   const due = followUpAvailable(record);
   const repeat = due ? copyMatch(followUp) : null;
+  const plan = record.replyAnalysis;
+  const edited = reply.trim() !== (record.replyText ?? '');
 
   async function copyToClipboard(copy) {
     try {
@@ -172,7 +175,22 @@ function OutreachPanel({ record, blocked, contactRestriction, copyMatch, onOutre
   return <div className="decision">
     <div className="panel-section"><h3>Reply tracking</h3><Status status={record.status} /></div>
     {contactRestriction && <p className="model-warning">{contactRestriction.reason}</p>}
-    {record.status === 'contacted' && !contactRestriction && (due
+    <form className="reply-form" onSubmit={(event) => {
+      event.preventDefault();
+      if (reply.trim()) onReply(reply.trim());
+    }}>
+      <label>Paste creator reply<textarea rows="3" maxLength={800} value={reply} onChange={(event) => setReply(event.target.value)} placeholder="Paste the message from the creator" required disabled={replyBusy} /></label>
+      <button className="button outline full" type="submit" disabled={blocked || replyBusy || !reply.trim() || (!edited && Boolean(plan) && plan.source !== 'Manual review')}>
+        {replyBusy ? <LoaderCircle size={14} className="spin" /> : <Sparkles size={14} />} {replyBusy ? 'Reading reply…' : 'Analyze reply'}
+      </button>
+    </form>
+    {record.status === 'reply_review' && <p className="saved-note" role="status">Follow-up paused while this reply is in review.</p>}
+    {plan && !edited && !replyBusy && <div className="reply-plan" aria-label="Suggested reply action">
+      <small>{plan.source}</small><strong>{plan.title}</strong><p>{plan.action}</p>
+      {plan.draft && <><p className="draft-copy">{plan.draft}</p><button className="text-button" type="button" onClick={() => copyToClipboard(plan.draft)} disabled={blocked}><Copy size={14} /> Copy acknowledgement</button></>}
+      {copyStatus && <p className="simulation-note" role="status">{copyStatus}</p>}
+    </div>}
+    {record.status === 'contacted' && !contactRestriction && !reply.trim() && (due
       ? <form onSubmit={(event) => { event.preventDefault(); if (followUp.trim()) onOutreach('followup', followUp); }}>
         <label>Follow-up draft<textarea required rows="3" maxLength={copyLength} value={followUp} onChange={(event) => setFollowUp(event.target.value)} /></label>
         {repeat && <p className="model-warning" role="status">This copy already appears on {repeat}’s record. Edit it before continuing.</p>}
@@ -182,62 +200,45 @@ function OutreachPanel({ record, blocked, contactRestriction, copyMatch, onOutre
       </form>
       : manual ? <p className="saved-note">Follow-up opens 24 hours after the logged first touch.</p>
         : <button className="button outline full" type="button" onClick={() => onOutreach('advance')} disabled={blocked}><Clock3 size={14} /> Simulate 24 hours without a reply</button>)}
-    {record.status === 'followed' && <p className="saved-note">Follow-up limit reached for this creator.</p>}
-    <button className="button outline full" type="button" onClick={() => onOutreach('reply')} disabled={blocked}>{manual ? 'Log interested reply' : 'Log sample reply'}</button>
+    {record.status === 'followed' && !reply.trim() && <p className="saved-note">Follow-up limit reached for this creator.</p>}
+    <button className="button outline full" type="button" onClick={() => onOutreach('reply')} disabled={blocked || replyBusy || Boolean(contactRestriction) || (Boolean(reply.trim()) && edited) || plan?.intent === 'optout'}>{manual || record.status === 'reply_review' ? 'Confirm interested reply' : 'Log sample reply'}</button>
     <div className="reply-actions">
-      <button className="text-button" type="button" onClick={() => onOutreach('decline')} disabled={blocked}>Log decline</button>
-      <button className="text-button" type="button" onClick={() => onOutreach('optout')} disabled={blocked || record.optedOut}>Record opt-out</button>
+      <button className="text-button" type="button" onClick={() => onOutreach('decline')} disabled={blocked || replyBusy || (Boolean(reply.trim()) && edited) || plan?.intent === 'optout'}>Log decline</button>
+      <button className="text-button" type="button" onClick={() => onOutreach('optout', reply.trim())} disabled={blocked || record.optedOut}>Record opt-out</button>
     </div>
   </div>;
 }
 
-function ReviewPanel({ record, running, blocked, contactRestriction, copyMatch, onRun, onEvidence, onDecision, onOutreach, onReopen }) {
+function ReviewPanel({ record, running, blocked, contactRestriction, copyMatch, replyBusy, onReply, onRun, onEvidence, onDecision, onOutreach, onReopen }) {
   const [view, setView] = useState('screening');
   const [editing, setEditing] = useState(false);
   const [decision, setDecision] = useState('');
   const [note, setNote] = useState('');
-  const [copy, setCopy] = useState(() => draftInvitation(record, program));
+  const [editedCopy, setCopy] = useState(null);
   const [writerState, setWriterState] = useState(null);
-  const [writerSource, setWriterSource] = useState('');
-  const [writerCitation, setWriterCitation] = useState('');
-  const writerRequest = useRef(null);
+  const [draftSource, setDraftSource] = useState(null);
+  const [writing, setWriting] = useState(false);
+  const copy = editedCopy ?? draftInvitation(record, program);
   const decided = ['approved', 'pass', 'hold'].includes(record.status);
-  const inOutreach = ['approved', 'contacted', 'followed', 'replied'].includes(record.status);
+  const inOutreach = ['approved', 'contacted', 'followed', 'reply_review', 'replied'].includes(record.status);
   const showChecks = record.assessment && !running;
   const noteRequired = Boolean(decision) && (decision !== 'approved' || record.assessment?.label !== 'Contact suggested');
   const repeat = decision === 'approved' ? copyMatch(copy) : null;
-  const evidence = draftEvidence(record);
-  const canDraft = evidence && !contactRestriction && record.assessment?.label === 'Contact suggested';
+  const sources = outreachEvidence(record);
+  const canDraft = sources.length > 0 && !contactRestriction && record.assessment?.label === 'Contact suggested';
   const citedSource = sourceLink(record.sourceUrl ?? '');
 
-  useEffect(() => () => writerRequest.current?.abort(), []);
-
   async function writeDraft() {
-    if (writerRequest.current || blocked || !canDraft) return;
-    const request = new AbortController();
-    writerRequest.current = request;
-    setWriterState('Loading the local writing model…');
-    setWriterSource('');
-    try {
-      const draft = await generateOpening(evidence, citationOptions(record), { signal: request.signal, onProgress: ({ phase, percent }) =>
-        setWriterState(phase === 'generating' ? 'Writing an opening from the source note…' : `Loading the model · ${percent}%`),
-      });
-      if (draft) {
-        setCopy(invitationFromOpening(record, draft.opening));
-        setDecision('approved');
-        setWriterSource(draft.mode === 'generated' ? 'Local AI' : 'Local AI selected evidence');
-        setWriterCitation(draft.citation ?? evidence);
-        setWriterState(draft.mode === 'generated'
-          ? 'AI draft ready. Check the wording against the evidence.'
-          : 'AI draft ready with a quoted source. Review the selected evidence.');
-      } else {
-        setWriterState('The generated opening did not pass the evidence check. Edit the template or try another profile.');
-      }
-    } catch (error) {
-      if (!request.signal.aborted) setWriterState(error.message + ' The editable template is still available.');
-    } finally {
-      if (writerRequest.current === request) writerRequest.current = null;
-    }
+    if (writing || blocked || !canDraft) return;
+    setWriting(true);
+    setWriterState('Matching clip evidence to an outreach angle…');
+    const draft = composeOutreach(record, sources, await selectEvidence(sources));
+    setWriting(false);
+    setDecision('approved');
+    setDraftSource(draft);
+    if (draft) setCopy(draft.copy);
+    setWriterState(draft ? 'Outreach draft ready. Review it before approving.'
+      : 'There’s no reliable evidence match. Edit the invitation template.');
   }
   return <aside className="panel card" aria-label="Creator details">
     <div className="panel-head">
@@ -252,25 +253,25 @@ function ReviewPanel({ record, running, blocked, contactRestriction, copyMatch, 
       {view === 'history' ? <HistoryList history={record.history} /> : editing
         ? <EvidenceForm record={record} blocked={blocked} onCancel={() => setEditing(false)} onSave={(fields) => {
           onEvidence(fields);
-          setCopy(draftInvitation({ ...record, ...fields }, program));
+          setCopy(null);
           setDecision('');
           setNote('');
           setWriterState(null);
-          setWriterSource('');
-          setWriterCitation('');
+          setDraftSource(null);
           setEditing(false);
         }} />
         : <>
-          <div className="panel-section"><h3>Contact recommendation</h3><span title="Profile review rubric" className="version">Rubric {program.rubric}</span></div>
+          {inOutreach && <OutreachPanel record={record} onReply={onReply} replyBusy={replyBusy} onOutreach={onOutreach} onReopen={onReopen} blocked={blocked} contactRestriction={contactRestriction} copyMatch={copyMatch} />}
+          <div className="panel-section"><h3>{inOutreach ? 'Initial contact recommendation' : 'Contact recommendation'}</h3><span title="Profile review rubric" className="version">{showChecks && !record.assessment.rubric ? 'Rubric checks' : `Rubric ${program.rubric}`}</span></div>
           {running ? <div className="state-box" role="status"><LoaderCircle size={22} className="spin" /><div><strong>Checking creator evidence</strong><p>Comparing profile and clip signals with the scout brief.</p></div></div>
             : record.status === 'failed' ? <div className="state-box error" role="alert"><CircleAlert size={22} /><div><strong>Profile check couldn’t finish</strong><p>{record.error}</p></div></div>
               : showChecks ? <div className={`recommendation ${record.assessment.tone}`}><Sparkles size={19} /><div><strong>{record.assessment.label}</strong><p>{record.assessment.next}</p></div></div>
                 : <div className="state-box"><Sparkles size={22} /><div><strong>Ready to check</strong><p>Look for a relevant clip or profile signal and check for duplicate contacts.</p></div></div>}
-          {!running && !decided && !showChecks && <div className="actions left"><button type="button" className="button primary" onClick={onRun} disabled={blocked}><Sparkles size={15} />{record.status === 'failed' ? 'Retry checks' : 'Run checks'}</button></div>}
+          {!running && !decided && !inOutreach && (!showChecks || record.assessment.rubric !== program.rubric) && <div className="actions left"><button type="button" className="button primary" onClick={onRun} disabled={blocked || writing}><Sparkles size={15} />{showChecks ? 'Refresh checks' : record.status === 'failed' ? 'Retry checks' : 'Run checks'}</button></div>}
 
           {!running && <div className="evidence-block">
             <div className="panel-section"><h3>Evidence</h3>
-              <button className="text-button" type="button" onClick={() => setEditing(true)} disabled={blocked || decided || inOutreach || Boolean(writerRequest.current)}><Pencil size={13} /> Edit</button>
+              <button className="text-button" type="button" onClick={() => setEditing(true)} disabled={blocked || decided || inOutreach || writing}><Pencil size={13} /> Edit</button>
             </div>
             {showChecks ? <ul className="checks">
               {record.assessment.checks.map((item) => <li key={item.label}>
@@ -293,26 +294,21 @@ function ReviewPanel({ record, running, blocked, contactRestriction, copyMatch, 
 
           {record.status === 'review' && !running && <form className="decision" onSubmit={(event) => {
             event.preventDefault();
-            if (!decision || writerRequest.current || (decision === 'approved' && (contactRestriction || repeat || !copy.trim()))) return;
+            if (!decision || writing || (decision === 'approved' && (contactRestriction || repeat || !copy.trim()))) return;
             if (noteRequired && !note.trim()) {
               const field = event.currentTarget.elements.namedItem('decisionNote');
               field.setCustomValidity('Enter a decision note.');
               field.reportValidity();
               return;
             }
-            onDecision(decision, note.trim(), copy.trim(), writerSource);
+            onDecision(decision, note.trim(), copy.trim(), draftSource);
             setNote('');
             setDecision('');
           }}>
             <div className="panel-section"><h3>Your decision</h3><Status status="review" /></div>
             {canDraft && <div className="writer-box">
-              <button className="button outline" type="button" onClick={writeDraft} disabled={blocked || Boolean(writerRequest.current)}><Sparkles size={15} /> Draft with AI</button>
-              {writerRequest.current && <button className="text-button" type="button" onClick={() => {
-                writerRequest.current?.abort();
-                writerRequest.current = null;
-                setWriterState('Draft cancelled.');
-              }}>Stop</button>}
-              <p role="status">{writerState ?? 'Runs on this device. First use loads about 140 MB.'}</p>
+              <button className="button outline" type="button" onClick={writeDraft} disabled={blocked || writing || record.assessment.rubric !== program.rubric}><Sparkles size={15} /> Prepare outreach</button>
+              <p role="status">{writerState ?? 'MiniLM matches a clip observation to an invitation angle.'}</p>
             </div>}
             <label className="decision-select">Decision<select required value={decision} onChange={(event) => setDecision(event.target.value)}>
               <option value="" disabled>Choose a decision</option>
@@ -322,14 +318,13 @@ function ReviewPanel({ record, running, blocked, contactRestriction, copyMatch, 
             {decision === 'approved' && <label className="decision-note">Invitation draft
               <textarea required value={copy} onChange={(event) => setCopy(event.target.value)} maxLength={copyLength} rows="4" />
             </label>}
-            {writerSource && decision === 'approved' && <p className="draft-evidence"><strong>Draft source</strong> {writerCitation}</p>}
+            {draftSource && decision === 'approved' && <p className="draft-evidence"><strong>{draftSource.label}</strong> {draftSource.evidence}</p>}
             {repeat && <p className="model-warning" role="status">This copy already appears on {repeat}’s record. Edit it before approving.</p>}
             <label className="decision-note">Decision note {noteRequired ? '(required)' : '(optional)'}
               <textarea name="decisionNote" value={note} onChange={(event) => { event.target.setCustomValidity(''); setNote(event.target.value); }} placeholder={decisions.find(({ id }) => id === decision)?.detail ?? 'Add context for the team.'} required={noteRequired} maxLength={noteLength} rows="2" />
             </label>
-            <button className="button primary full" type="submit" disabled={blocked || !decision || Boolean(writerRequest.current) || Boolean(repeat) || (decision === 'approved' && !copy.trim())}>Save decision <ArrowRight size={15} /></button>
+            <button className="button primary full" type="submit" disabled={blocked || !decision || writing || Boolean(repeat) || (decision === 'approved' && !copy.trim())}>Save decision <ArrowRight size={15} /></button>
           </form>}
-          {inOutreach && <OutreachPanel record={record} onOutreach={onOutreach} onReopen={onReopen} blocked={blocked} contactRestriction={contactRestriction} copyMatch={copyMatch} />}
           {decided && !inOutreach && <div className="decision"><div className="panel-section"><h3>Decision saved</h3><Status status={record.status} /></div>
             {record.decisionNote && <p className="saved-note">{record.decisionNote}</p>}
             <button className="button outline full" type="button" onClick={onReopen} disabled={blocked}>Reopen review</button>
@@ -351,6 +346,7 @@ function App() {
   const [importing, setImporting] = useState(false);
   const [order, setOrder] = useState('priority');
   const [progress, setProgress] = useState('');
+  const [replyJobs, setReplyJobs] = useState([]);
   const lock = useRef(false);
   const panelAnchor = useRef(null);
   const reviewCount = records.filter(({ status }) => status === 'review').length;
@@ -358,6 +354,7 @@ function App() {
   const approvedCount = records.filter(({ status }) => status === 'approved').length;
   const importedCount = records.filter(({ origin }) => origin === 'import').length;
   const nextPriority = (record) => {
+    if (record.status === 'reply_review') return 7;
     if (record.status === 'replied') return 6;
     if (record.status === 'approved') return 5;
     if (record.status === 'review') return record.assessment?.priority ?? 2;
@@ -382,6 +379,23 @@ function App() {
     } : record)));
   }
 
+  async function analyzeReply(record, body) {
+    if (lock.current || replyJobs.includes(record.id) || !['contacted', 'followed', 'reply_review'].includes(record.status)) return;
+    const id = record.id;
+    setReplyJobs((jobs) => [...jobs, id]);
+    updateRecord(id, { status: 'reply_review', replyText: body, replyAnalysis: null, followUpDue: false },
+      { title: 'Creator reply logged', detail: body });
+    setMessage(`Reply saved for ${record.name}. Follow-up paused.`);
+    setSelected(id);
+    if (filter !== 'all') setFilter('reply_review');
+    const plan = replyPlan(body, explicitReplyIntent(body) ? null : await classifyReply(body));
+    const time = new Date().toISOString();
+    setRecords((prior) => prior.map((item) => item.id === id && item.status === 'reply_review' && item.replyText === body
+      ? { ...item, replyAnalysis: plan, history: [...item.history, { title: plan.title, detail: `Suggested from ${plan.source.toLowerCase()}.`, time }] }
+      : item));
+    setReplyJobs((jobs) => jobs.filter((job) => job !== id));
+  }
+
   async function run(ids) {
     if (lock.current || !ids.length) return;
     lock.current = true;
@@ -391,7 +405,7 @@ function App() {
     const outcomes = ids.map((id) => {
       const record = records.find((item) => item.id === id);
       try {
-        const assessment = assessCreator(record, records, program);
+        const assessment = { ...assessCreator(record, records, program), rubric: program.rubric };
         return { id, assessment, status: 'review', error: undefined };
       } catch (error) {
         return { id, assessment: null, status: 'failed', error: error.message, event: { title: 'Profile checks failed', detail: error.message } };
@@ -405,14 +419,14 @@ function App() {
         (done, total) => setProgress(`Compared ${done} of ${total} clip notes`),
       );
       for (const outcome of passedChecks) {
-        if (insights === null) outcome.assessment.semanticUnavailable = true;
-        else if (Object.hasOwn(insights, outcome.id)) {
-          const record = records.find(({ id }) => id === outcome.id);
-          outcome.assessment = {
-            ...assessCreator(record, records, program, insights[outcome.id]),
-            semanticExamined: true,
-          };
-        }
+        const record = records.find(({ id }) => id === outcome.id);
+        if (!record.sampleNote.trim()) continue;
+        outcome.assessment = {
+          ...assessCreator(record, records, program, insights?.[outcome.id] ?? null),
+          rubric: program.rubric,
+          semanticExamined: insights !== null,
+          semanticUnavailable: insights === null,
+        };
       }
     }
     const results = new Map(outcomes.map(({ id, ...outcome }) => [id, outcome]));
@@ -488,7 +502,7 @@ function App() {
         <div className="hero-content">
           <p className="overline"><span className="live-dot" /> CREATOR OPS <span className="hero-slash">/</span> {program.name}</p>
           <h1 id="page-title">Scout to outreach</h1>
-          <p className="hero-description">Import a scout list, surface promising profiles and review AI-written invitations.</p>
+          <p className="hero-description">Screen scout lists, draft outreach from clip evidence and route creator replies.</p>
           <details className="brief">
             <summary>Scout brief <ChevronDown size={15} /></summary>
             <div className="brief-content"><strong>{program.summary}</strong><p>Look for a relevant clip or profile experience. Confirm the remaining information in a quick call after a reply.</p></div>
@@ -545,19 +559,20 @@ function App() {
           <div className="queue-foot"><span><FlaskConical size={14} /> {shown.length} of {records.length} profiles{importedCount ? ` · ${importedCount} imported` : ' · fictional examples'}</span><span>Data stays in this browser</span></div>
         </section>
         <div ref={panelAnchor} className="detail-anchor">
-          {current ? <ReviewPanel key={`${sampleVersion}-${current.id}`} record={current} running={busy.includes(current.id)} blocked={busy.length > 0} contactRestriction={contactBlock(current, records)} copyMatch={(copy) => repeatedCopy(current, records, copy)}
+          {current ? <ReviewPanel key={`${sampleVersion}-${current.id}-${current.firstTouchAt ?? ''}`} record={current} running={busy.includes(current.id)} blocked={busy.length > 0} contactRestriction={contactBlock(current, records)} copyMatch={(copy) => repeatedCopy(current, records, copy)}
             onRun={() => run([current.id])}
+            onReply={(body) => analyzeReply(current, body)} replyBusy={replyJobs.includes(current.id)}
             onEvidence={(fields) => {
               if (lock.current) return;
               updateRecord(current.id, { ...fields, status: 'queued', assessment: null, error: undefined }, { title: 'Evidence updated', detail: 'Run the profile checks again.' });
               setSelected(current.id); setFilter('all'); setQuery(''); setMessage('Evidence saved. Run the checks again.');
             }}
-            onDecision={(decision, note, draft, author) => {
+            onDecision={(decision, note, draft, source) => {
               if (lock.current) return;
               if (decision === 'approved' && (contactBlock(current, records) || !draft || repeatedCopy(current, records, draft))) return;
               updateRecord(current.id, { status: decision, decisionNote: note, draft: decision === 'approved' ? draft : undefined }, {
                 title: statusLabels[decision],
-                detail: decision === 'approved' ? [author && `Origin: ${author}, approved by reviewer`, note, draft].filter(Boolean).join('\n\n') : note,
+                detail: decision === 'approved' ? [source && `MiniLM matched ${source.label} · ${source.evidence}`, note, draft].filter(Boolean).join('\n\n') : note,
               });
               setSelected(current.id); setFilter('all'); setMessage(`${current.name}: ${statusLabels[decision].toLowerCase()}.`);
             }}
@@ -566,7 +581,8 @@ function App() {
               const update = outreachUpdate(current, records, action, copy);
               if (!update) { setMessage('This outreach action is blocked. Check the contact history and message.'); return; }
               const { title, detail, ...fields } = update;
-              updateRecord(current.id, fields, { title, detail });
+              updateRecord(current.id, action === 'optout' && copy ? { ...fields, replyText: copy, replyAnalysis: replyPlan(copy, null) } : fields,
+                { title, detail: action === 'optout' && copy && copy !== current.replyText ? `${detail}\n${copy}` : detail });
               setSelected(current.id); setFilter('all'); setMessage(`${title} for ${current.name}.`);
             }}
             onReopen={() => {
@@ -577,7 +593,7 @@ function App() {
         </div>
       </div>
       {importing && <IntakeDialog records={records} onClose={() => setImporting(false)} onImport={commitImport} />}
-      <footer>Creator Desk <span>·</span> EveryLab take-home prototype <span>·</span>
+      <footer>Creator Desk <span>·</span> EveryLab take-home <span>·</span>
         <button className="text-button reset" type="button" onClick={resetSample} disabled={busy.length > 0}>Reset sample</button>
       </footer>
     </main>

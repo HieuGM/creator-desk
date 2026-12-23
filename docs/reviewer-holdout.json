@@ -1,0 +1,12 @@
+[
+  {"name":"Lab Notebook","expected":"contact","sample_title":"Organize your lab notebook","sample_note":"A chemistry undergrad narrates how she logs experiment mistakes, writes correction notes and makes a short revision plan for the next practical assessment."},
+  {"name":"Socratic Notes","expected":"contact","sample_title":"Use a blank sheet","sample_note":"The speaker closes her notes and reconstructs the lecture diagram from memory, checks it against the source, and asks students to try it themselves."},
+  {"name":"Course Setup","expected":"contact","sample_title":"Build a semester dashboard","sample_note":"The creator screen records a student calendar, placing office hours and homework deadlines into calendar blocks, and explains why she groups them by course."},
+  {"name":"Stationery Haul","expected":"review","topic":"student productivity","format":"voiceover demo","sample_title":"Semester supplies haul","sample_note":"An unboxing of highlighters, stickers and binder accessories. A sponsored link follows the product closeups."},
+  {"name":"Study Meme","expected":"review","sample_title":"When the midterm is tomorrow","sample_note":"A comedy skit about procrastination before a midterm. The punch line is closing the laptop and ordering food."},
+  {"name":"Study Ambience","expected":"review","sample_title":"Study session at the library","sample_note":"A ten-minute time lapse of someone sitting at the library. There is ambient music and the camera stays fixed."},
+  {"name":"Gaming Clip","expected":"review","topic":"study skills","format":"face-to-camera","sample_title":"How to win the last round","sample_note":"The creator breaks down a video game boss fight and shows which weapons and moves win the final round."},
+  {"name":"Older Exam Strategy","expected":"review","age_days":46,"sample_title":"Recall math formulas","sample_note":"Shows how to hide the textbook, recall an equation from memory and solve an example question to verify it."},
+  {"name":"Career Tips","expected":"review","sample_title":"My first internship interview","sample_note":"The host talks about how she dressed and handled interview nerves. She gives career advice to applicants."},
+  {"name":"Already Blocked","expected":"blocked","opted_out":"yes","sample_title":"Practice spelling","sample_note":"An original demo of a retrieval drill that lets students practice difficult vocabulary for a spelling test."}
+]
