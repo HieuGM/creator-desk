@@ -1,16 +1,23 @@
 # Creator Desk
 
-Creator Desk is a browser-based screening queue for **Study Sprint**, a fictional UGC campaign for a study app. A Growth teammate checks creator fit against a campaign brief and decides whether to shortlist, hold or pass.
+Creator Desk takes pre-scouted sample profiles through invitation review and simulated outreach. One useful signal can justify contact. A teammate keeps ownership of the message and the quick call that follows a reply.
 
-[Open the live demo](https://hieugm.github.io/creator-desk/) · Runs in the browser with sample data and no sign-in.
+[Open the live demo](https://hieugm.github.io/creator-desk/) · Sample data, no sign-in.
 
-Start with **Screen pending**, then compare Jules Rivera’s strong fit with Nina Torres’s missing audience evidence and Leo Park’s duplicate handle. Record a decision and open **Activity** to see the audit trail.
+![Outreach queue and evidence for a sample creator](docs/creator-desk.png)
 
-![Creator Desk with the screening queue and evidence for a sample creator](docs/creator-desk.png)
+## Try the workflow
 
-## Run it
+1. Open the **Scout brief**, then choose **Check pending**. Compare **Nina** (relevant clip, background unconfirmed), **Leo** (duplicate handle), and **Ivy** (opt-out).
+2. Open **Jules**, choose **Approve draft**, edit the invitation, and save. Then choose **Simulate outreach**.
+3. Log a sample reply to hand off to a quick call. To try the no-reply path, simulate 24 hours passing and review the one available follow-up. The reply closes the follow-up path.
+4. Review **Activity** to see the exact approved draft, simulated touches, and reply. Reload to confirm persistence. **Reset sample** clears this browser’s progress.
 
-Use Node.js 22.12 or newer. In the project directory:
+For failure recovery, edit a pending creator’s evidence date to a date after December 22, 2026 and run the checks. Correct the date and retry. A blocked model download shows a separate fallback while rubric checks remain available.
+
+## Run locally
+
+Use Node.js 22.12 or newer.
 
 ```sh
 npm ci
@@ -18,22 +25,12 @@ npm run setup:model
 npm run dev
 ```
 
-Open [Creator Desk on localhost](http://127.0.0.1:4173/). The setup command prepares the pinned MiniLM weights and WebAssembly assets. It reuses the included weights. For production, run `npm run build` after setup and serve the `dist` directory over HTTP or HTTPS. The page, model and runtime can all be served by a static host.
+Open [Creator Desk on localhost](http://127.0.0.1:4173/). Setup pairs the included quantized MiniLM weights with the pinned WebAssembly runtime. Run `npm test` to check evidence thresholds, contact restrictions, duplicate copy and outreach transitions. Run `npm run build` after setup and serve `dist` over HTTP or HTTPS. GitHub Actions checks and builds the app before deploying from `main`.
 
-## Walk through the workflow
+## Scope and assumptions
 
-1. Expand **Campaign brief**. Open Maya to see a prepared sample review and **Screen pending** to screen the rest.
-2. Compare Jules, Nina, Leo and Ivy. They exercise a positive fit, absent audience evidence, an identity collision and a claim that needs context. Owen’s higher average views cannot outweigh campaign mismatch.
-3. Record a decision and open **Activity** to see it. Choose **On hold** and capture the specific evidence you want. To reassess, reopen the record, edit the evidence and run the checks again. Reload the page to see the latest saved decisions.
-4. To exercise failure recovery, open a creator that has not been decided, choose **Edit**, and set the evidence date later than December 22, 2026. Run the checks, read the error, restore a date within 30 days before the sample date, and retry.
-5. Search for an absent creator or open an empty decision filter to see the empty state.
-6. Choose **Reset sample** in the footer to return this browser to the starting queue.
+- **Working checks.** The rubric compares clip and profile evidence with the sample brief, checks freshness, detects exact same-channel handle collisions and respects opt-outs. MiniLM compares clip notes with examples in a browser worker and abstains on ambiguous matches. Evidence labels stay visible, and reviewers can edit the invitation before approving it. Exact repeated message copy is checked after case and whitespace normalization.
+- **Simulation.** Profiles, contact history, sends, time passage and replies are fictional. The 24-hour wait is a demo setting. One follow-up is available while the creator has not replied. Activity lives in this browser. There are no social connectors or message-send APIs.
+- **Next.** Pilot with an approved scout dataset, confirm the targeting rubric with operators, and sample the relevance of proposed contacts. Add authenticated shared storage, identity reconciliation across channels and a durable outbox before trying a live channel.
 
-## Implementation and scope
-
-- **Real.** Screening evaluates current evidence against a versioned rubric, checks for same-platform handle collisions and returns reasons and a proposed next action. MiniLM embeds the title and sample notes, finds the closest campaign example, and reports an ambiguous match when the similarity or lead over the second example is too small. Inference runs in a browser worker. If model files or WebAssembly are unavailable, the app explains the fallback and still runs the rule-based checks. The reviewer chooses the final decision and can edit, reopen and review its history.
-- **Sample data.** One campaign and eight fictional creator records. Source notes stand in for clips and media kits. The first review is seeded with a rubric run. The app does not fetch videos, contact creators, send messages, verify real audience metrics or access live platforms.
-- **Assumptions.** English-language notes, a 30-day evidence window as of a fixed scenario date, and one browser per reviewer. Average views are supporting context. Same-platform handle matches are possible duplicates. A regex flags a few risky phrases for verification. Semantic similarity maps notes to examples and does not determine creator suitability or verify the content of a clip. No calibration claim is made from the sample records.
-- **Next.** Validate the rubric and ownership with Growth. Run a shadow pilot with paired reviews. For multi-user use, move state to authenticated server storage and snapshot evidence/rubric/model provenance per run. Then test cross-platform identity resolution and campaign-level reach and activation reporting before considering external actions.
-
-`npm test` checks the rubric, duplicate normalization, stale and missing evidence, and failure cases. GitHub Actions runs those checks and builds the app before deploying from `main`. See [model and runtime notices](MODEL-NOTICE.md).
+See [model and runtime notices](MODEL-NOTICE.md).
