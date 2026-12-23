@@ -1,11 +1,11 @@
 import { AutoModel, BertTokenizer, env, FeatureExtractionPipeline } from '@huggingface/transformers';
 
 const examples = [
-  ['Study routine', 'A university student breaks down a study routine for finals, revises for an exam, or shows their organization and productivity habits.'],
-  ['Practice and recall', 'A student makes flashcards, quizzes themselves, turns lecture slides into practice questions and explains an active recall technique.'],
-  ['Campus life', 'A student films everyday college life between classes and shows their real workspace, course notes or study desk.'],
-  ['Fitness content', 'A gym workout montage shows lifting, exercises, gym equipment and fitness routines without course material.'],
-  ['General lifestyle content', 'A creator makes short fashion, food, entertainment or general lifestyle videos without a student or study focus.'],
+  ['Study routine', 'A university student breaks down a study routine for finals, revises for an exam, or shows their organization and productivity habits.', true],
+  ['Practice and recall', 'A student makes flashcards, quizzes themselves, turns lecture slides into practice questions and explains an active recall technique.', true],
+  ['Campus life', 'A student films everyday college life between classes and shows their real workspace, course notes or study desk.', true],
+  ['Fitness content', 'A gym workout montage shows lifting, exercises, gym equipment and fitness routines without course material.', false],
+  ['General lifestyle content', 'A creator makes short fashion, food, entertainment or general lifestyle videos without a student or study focus.', false],
 ];
 let setup;
 
@@ -41,10 +41,15 @@ self.onmessage = async ({ data: { clips, base } }) => {
       const [clip] = (await encode(text, { pooling: 'mean', normalize: true })).tolist();
       const ranked = references.map((reference, index) => ({
         label: examples[index][0],
+        aligned: examples[index][2],
         similarity: reference.reduce((dotProduct, value, dimension) => dotProduct + value * clip[dimension], 0),
       })).sort((left, right) => right.similarity - left.similarity);
       const first = ranked[0];
-      result[id] = first.similarity >= .28 && first.similarity - ranked[1].similarity >= .035 ? first.label : null;
+      const competingSide = ranked.find((candidate) => candidate.aligned !== first.aligned);
+      result[id] = first.similarity >= .32 && first.similarity - competingSide.similarity >= .05
+        ? { label: first.label, aligned: first.aligned }
+        : null;
+      self.postMessage({ progress: Object.keys(result).length, total: clips.length });
     }
     self.postMessage({ result });
   } catch (error) {

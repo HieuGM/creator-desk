@@ -4,7 +4,7 @@ export const program = {
   topics: ['study skills', 'campus life', 'student productivity'],
   formats: ['face-to-camera', 'voiceover demo'],
   backgrounds: ['Media & communications', 'Campus community', 'Short-form video'],
-  rubric: 'v2.0',
+  rubric: 'v3.0',
   asOf: '2026-12-22',
 };
 
@@ -26,7 +26,7 @@ export const candidates = [
   {
     id: 'c03', name: 'Nina Torres', handle: '@nina.notes', platform: 'Facebook', color: 'lavender',
     background: '', profileNote: '',
-    topic: 'campus life', format: 'face-to-camera', observedOn: '2026-12-14',
+    topic: '', format: '', observedOn: '2026-12-14',
     sampleTitle: 'What’s on my desk before finals',
     sampleNote: 'Nina speaks directly to camera and shows her campus study desk and course notes before finals.',
   },

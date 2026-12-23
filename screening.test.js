@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { program, candidates } from './src/data.js';
 import { assessCreator, draftInvitation, initializeRecords, outreachUpdate, repeatedCopy } from './src/screening.js';
+import { applyIntake, exportQueue, parseIntake } from './src/intake.js';
+import { validateOpening } from './src/drafting.js';
+import { quickCallFile } from './src/calendar.js';
 
 function read(id) {
   return candidates.find((candidate) => candidate.id === id);
@@ -12,8 +15,15 @@ function assess(id, fields = {}) {
 }
 
 test('one current clip can justify outreach with unconfirmed background', () => {
-  assert.equal(assess('c03').label, 'Contact suggested');
-  assert.match(assess('c03').checks.find(({ label }) => label === 'Profile signal').description, /unconfirmed/);
+  const nina = read('c03');
+  const fit = { label: 'Campus life', aligned: true };
+  assert.equal(assess('c03').label, 'Find a stronger signal');
+  const model = assessCreator(nina, candidates, program, fit);
+  assert.equal(model.label, 'Contact suggested');
+  assert.equal(model.modelChangedAction, true);
+  assert.match(model.checks.find(({ label }) => label === 'Profile signal').description, /unconfirmed/);
+  assert.equal(assessCreator({ ...nina, format: 'montage' }, candidates, program, fit).label, 'Find a stronger signal');
+  assert.equal(assessCreator({ ...nina, optedOut: true }, candidates, program, fit).label, 'Do not contact');
   assert.equal(assess('c04').label, 'Find a stronger signal');
   assert.equal(assess('c05', { sampleNote: '' }).label, 'Contact suggested');
   assert.equal(initializeRecords(candidates, program)[0].status, 'review');
@@ -77,4 +87,54 @@ test('matching copy is refused after normalizing case and whitespace', () => {
   assert.equal(repeatedCopy(approved, pool, approved.draft), 'Maya Chen');
   assert.equal(outreachUpdate(approved, pool, 'initial'), null);
   assert.equal(outreachUpdate({ ...approved, status: 'contacted', followUpDue: true }, pool, 'followup', approved.draft), null);
+});
+
+test('CSV import previews quoted notes, skips collisions and applies consent to known accounts', () => {
+  const existing = initializeRecords(candidates, program);
+  const csv = [
+    'name,platform,handle,sample_note,observed_on,source_url,opted_out',
+    'Alex,TikTok,@alex.work,"Video with cards, notes and a quiz",2026-12-22,https://example.org/clip,no',
+    'Alex alias,tiktok,@ALEX.WORK,,wrong-format,,yes',
+    'Existing,TikTok,@MAYA.STUDYDESK,,bad-date,,yes',
+    'Unknown,SoundCloud,@wrong,,,,no',
+    'Danger,TikTok,@danger,,,javascript:alert(1),no',
+  ].join('\n');
+  const preview = parseIntake(csv, existing, () => 'import-1');
+  assert.equal(preview.records.length, 1);
+  assert.equal(preview.records[0].sampleNote, 'Video with cards, notes and a quiz');
+  assert.deepEqual(preview.duplicates, [3, 4]);
+  assert.equal(preview.rejected.length, 2);
+  const applied = applyIntake(existing, preview);
+  assert.ok(applied.find(({ id }) => id === 'import-1').optedOut);
+  assert.equal(assessCreator(applied[0], applied, program).label, 'Do not contact');
+  assert.throws(() => parseIntake('a,b\n1,2', candidates), /Missing required columns/);
+  const exported = exportQueue([{ ...preview.records[0], name: '=SUM(1+2)' }]);
+  assert.match(exported, /'=SUM/);
+});
+
+test('manual outreach never advances time and opt-out closes the handoff', () => {
+  const now = Date.UTC(2026, 11, 22);
+  const candidate = { ...read('c05'), origin: 'import', status: 'approved', draft: 'Hi Jules.' };
+  const sent = { ...candidate, ...outreachUpdate(candidate, candidates, 'initial', '', now) };
+  assert.equal(sent.title, 'Initial outreach logged');
+  assert.equal(outreachUpdate(sent, candidates, 'advance', '', now), null);
+  assert.equal(outreachUpdate(sent, candidates, 'followup', 'A follow-up.', now + 60_000), null);
+  assert.equal(outreachUpdate(sent, candidates, 'followup', 'A follow-up.', now + 86_400_000).status, 'followed');
+  const optOut = { ...sent, ...outreachUpdate(sent, candidates, 'optout') };
+  assert.equal(optOut.optedOut, true);
+  assert.equal(outreachUpdate(optOut, candidates, 'reply'), null);
+});
+
+test('writing guard uses observed details and rejects invented claims', () => {
+  const evidence = 'Voiceover shows lecture slides and flashcards for practice.';
+  assert.equal(validateOpening('I liked how you turned lecture slides into flashcards.', evidence), 'I liked how you turned lecture slides into flashcards.');
+  assert.equal(validateOpening('I liked how you made 12 tutoring guides from lecture slides.', evidence), null);
+  assert.equal(validateOpening('I liked how you borrowed lecture slides and flashcards.', evidence), null);
+});
+
+test('calendar export has the correct duration and escapes titles', () => {
+  const file = quickCallFile({ id: 'a', name: 'Jules, Rivera' }, '2026-12-22T12:00:00Z', 0);
+  assert.match(file, /DTSTART:20261222T120000Z/);
+  assert.match(file, /DTEND:20261222T121500Z/);
+  assert.match(file, /Jules\\, Rivera/);
 });

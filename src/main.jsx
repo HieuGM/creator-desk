@@ -2,17 +2,22 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   ArrowDownRight, ArrowRight, ArrowUpRight, ChevronDown, ChevronRight, CircleAlert,
-  CircleCheck, ClipboardCheck, Clock3, Facebook, FlaskConical, History, Instagram, ListFilter,
-  LoaderCircle, Music2, Pencil, Search, Send, Sparkles, SquareStack,
+  CalendarDays, CircleCheck, ClipboardCheck, Clock3, Copy, Download, ExternalLink, Facebook, FlaskConical, History, Instagram, ListFilter,
+  LoaderCircle, Music2, Pencil, Search, Send, Sparkles, SquareStack, Upload, Youtube,
 } from 'lucide-react';
 import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/manrope';
 import { program, candidates } from './data.js';
-import { assessCreator, contactBlock, draftFollowUp, draftInvitation, initializeRecords, outreachUpdate, repeatedCopy } from './screening.js';
+import { assessCreator, contactBlock, draftFollowUp, draftInvitation, evidenceReferenceDate, followUpAvailable, initializeRecords, outreachUpdate, repeatedCopy } from './screening.js';
 import { analyzeClips } from './semantic.js';
+import { applyIntake, exportQueue, sourceLink, workspaceLimit } from './intake.js';
+import IntakeDialog, { downloadCsv, downloadFile } from './intake-view.jsx';
+import { citationOptions, draftEvidence, invitationFromOpening } from './drafting.js';
+import { generateOpening } from './writer.js';
+import { quickCallFile } from './calendar.js';
 import './styles.css';
 
-const storageKey = 'creator-desk-v2';
+const storageKey = 'creator-desk-v3';
 const statusLabels = {
   queued: 'To check', review: 'Needs review', hold: 'On hold', approved: 'Approved draft',
   contacted: 'Outreach logged', followed: 'Follow-up logged', replied: 'Quick call next',
@@ -28,18 +33,21 @@ const decisions = [
   { id: 'hold', label: 'On hold', detail: 'Record what needs to be checked first.' },
   { id: 'pass', label: 'Pass', detail: 'Record why this profile is closed.' },
 ];
-const platforms = { TikTok: Music2, Instagram, Facebook };
+const platforms = { TikTok: Music2, Instagram, Facebook, YouTube: Youtube };
 const noteLength = 500;
 const copyLength = 650;
 
 function loadRecords() {
   try {
-    const raw = localStorage.getItem(storageKey);
+    const raw = localStorage.getItem(storageKey) ?? localStorage.getItem('creator-desk-v2');
     if (raw) {
       const records = JSON.parse(raw);
-      if (Array.isArray(records) && records.length === candidates.length && candidates.every((candidate) =>
-        records.some((record) => record?.id === candidate.id && Array.isArray(record.history) && record.status in statusLabels))) {
-        return records;
+      if (Array.isArray(records) && records.length <= workspaceLimit && records.every((record) =>
+        typeof record?.id === 'string' && typeof record.name === 'string' && typeof record.handle === 'string'
+        && Array.isArray(record.history) && Object.hasOwn(platforms, record.platform) && Object.hasOwn(statusLabels, record.status))) {
+        return records.map((record) => typeof record.assessment?.semantic === 'string'
+          ? { ...record, assessment: { ...record.assessment, semantic: { label: record.assessment.semantic } } }
+          : record);
       }
     }
   } catch {
@@ -63,6 +71,16 @@ function Platform({ name }) {
   return <span className="platform"><Icon size={14} aria-hidden="true" />{name}</span>;
 }
 
+function RecommendationCell({ assessment }) {
+  if (!assessment) return <span className="muted">—</span>;
+  const Icon = assessment.modelChangedAction ? Sparkles : assessment.tone === 'concern' ? CircleAlert : CircleCheck;
+  return <span className={`queue-recommendation ${assessment.tone}`}>
+    {assessment.tone !== 'caution' && <Icon size={13} aria-hidden="true" />}
+    {assessment.label}
+    {assessment.modelChangedAction && <span className="sr-only"> from an untagged clip</span>}
+  </span>;
+}
+
 function HistoryList({ history }) {
   return history.length ? <ol className="history-list">
     {[...history].reverse().map((event, index) => <li key={index}>
@@ -82,58 +100,94 @@ function EvidenceForm({ record, onSave, onCancel, blocked }) {
       background: entry('background'), profileNote: entry('profileNote'),
       sampleTitle: entry('sampleTitle'), sampleNote: entry('sampleNote'),
       observedOn: entry('observedOn'), topic: entry('topic'), format: entry('format'),
+      sourceUrl: sourceLink(entry('sourceUrl')),
     });
   }
-  return <form className="editor" onSubmit={save} aria-label="Edit sample evidence">
-    <h3>Edit sample evidence</h3>
+  return <form className="editor" onSubmit={save} aria-label="Edit evidence">
+    <h3>Edit evidence</h3>
     <label>Profile background<select name="background" defaultValue={record.background}>
-      {['', ...program.backgrounds, 'Other'].map((value) => <option key={value} value={value}>{value || 'Unknown'}</option>)}
+      {[...new Set(['', ...program.backgrounds, 'Other', record.background])].map((value) => <option key={value} value={value}>{value || 'Unknown'}</option>)}
     </select></label>
     <label>Profile observation<textarea name="profileNote" rows="2" maxLength={noteLength} defaultValue={record.profileNote} /></label>
     <label>Clip title<input name="sampleTitle" maxLength={150} defaultValue={record.sampleTitle} /></label>
     <label>Clip observation<textarea name="sampleNote" rows="3" maxLength={noteLength} defaultValue={record.sampleNote} /></label>
     <div className="fields two">
       <label>Topic<select name="topic" defaultValue={record.topic}>
-        {['', ...program.topics, 'fitness', 'other'].map((value) => <option key={value} value={value}>{value || 'Unknown'}</option>)}
+        {[...new Set(['', ...program.topics, 'fitness', 'other', record.topic])].map((value) => <option key={value} value={value}>{value || 'Unknown'}</option>)}
       </select></label>
       <label>Format<select name="format" defaultValue={record.format}>
-        {['', ...program.formats, 'montage', 'other'].map((value) => <option key={value} value={value}>{value || 'Unknown'}</option>)}
+        {[...new Set(['', ...program.formats, 'montage', 'other', record.format])].map((value) => <option key={value} value={value}>{value || 'Unknown'}</option>)}
       </select></label>
     </div>
-    <label>Evidence date<input type="date" name="observedOn" required defaultValue={record.observedOn} aria-describedby="date-help" /></label>
-    <small id="date-help">The sample workspace uses December 22, 2026 as its reference date.</small>
+    <label>Source link<input name="sourceUrl" type="url" pattern="https://.+" defaultValue={record.sourceUrl ?? ''} placeholder="https://…" maxLength={2048} /></label>
+    <label>Evidence date<input type="date" name="observedOn" defaultValue={record.observedOn} aria-describedby="date-help" /></label>
+    <small id="date-help">Evidence is checked against {evidenceReferenceDate(record, program)}.</small>
     <div className="actions"><button className="button outline" type="button" onClick={onCancel}>Cancel</button><button className="button primary" type="submit" disabled={blocked}>Save evidence</button></div>
   </form>;
 }
 
-function OutreachPanel({ record, blocked, copyMatch, onOutreach, onReopen }) {
+function OutreachPanel({ record, blocked, contactRestriction, copyMatch, onOutreach, onReopen }) {
   const [followUp, setFollowUp] = useState(() => draftFollowUp(record));
-  const repeat = record.followUpDue ? copyMatch(followUp) : null;
+  const [copyStatus, setCopyStatus] = useState('');
+  const [callTime, setCallTime] = useState('');
+  const manual = record.origin === 'import';
+  const due = followUpAvailable(record);
+  const repeat = due ? copyMatch(followUp) : null;
+
+  async function copyToClipboard(copy) {
+    try {
+      await navigator.clipboard.writeText(copy);
+      setCopyStatus('Copied to clipboard.');
+    } catch {
+      setCopyStatus('Clipboard unavailable. Select and copy the draft text.');
+    }
+  }
+
   if (record.status === 'replied') {
-    return <div className="decision"><h3>Quick call next</h3><p className="saved-note">Confirm goals, availability and trial fit in conversation.</p></div>;
+    return <div className="decision"><h3>Quick call next</h3><p className="saved-note">Confirm goals, availability and trial fit in conversation.</p>
+      <form className="calendar-form" onSubmit={(event) => {
+        event.preventDefault();
+        if (callTime) downloadFile('creator-quick-call.ics', quickCallFile(record, callTime), 'text/calendar;charset=utf-8');
+      }}>
+        <label>Call time <input type="datetime-local" value={callTime} onChange={(event) => setCallTime(event.target.value)} required /></label>
+        <button className="button outline full" type="submit" disabled={!callTime}><CalendarDays size={15} /> Download calendar event</button>
+      </form>
+      <button className="text-button" type="button" onClick={() => onOutreach('optout')} disabled={blocked}>Record opt-out</button>
+    </div>;
   }
   if (record.status === 'approved') {
     return <div className="decision">
       <div className="panel-section"><h3>Approved invitation</h3><Status status="approved" /></div>
       <p className="draft-copy">{record.draft}</p>
       {record.decisionNote && <p className="saved-note">{record.decisionNote}</p>}
-      <button className="button primary full" type="button" onClick={() => onOutreach('initial')} disabled={blocked}><Send size={14} /> Simulate outreach</button>
-      <div className="panel-section outreach-note"><p className="simulation-note">Records a sample touch in Activity.</p>
+      {manual && <button className="button outline full" type="button" onClick={() => copyToClipboard(record.draft)} disabled={Boolean(contactRestriction)}><Copy size={14} /> Copy invitation</button>}
+      <button className="button primary full" type="button" onClick={() => onOutreach('initial')} disabled={blocked || Boolean(contactRestriction)}>
+        <Send size={14} /> {manual ? 'Log manual send' : 'Simulate outreach'}
+      </button>
+      <div className="panel-section outreach-note"><p className="simulation-note" role="status">{copyStatus || (manual ? 'Log only after sending on the platform.' : 'Records a sample touch in Activity.')}</p>
         <button className="text-button" type="button" onClick={onReopen} disabled={blocked}>Reopen review</button>
       </div>
     </div>;
   }
   return <div className="decision">
     <div className="panel-section"><h3>Reply tracking</h3><Status status={record.status} /></div>
-    {record.status === 'contacted' && (record.followUpDue
+    {contactRestriction && <p className="model-warning">{contactRestriction.reason}</p>}
+    {record.status === 'contacted' && !contactRestriction && (due
       ? <form onSubmit={(event) => { event.preventDefault(); if (followUp.trim()) onOutreach('followup', followUp); }}>
         <label>Follow-up draft<textarea required rows="3" maxLength={copyLength} value={followUp} onChange={(event) => setFollowUp(event.target.value)} /></label>
         {repeat && <p className="model-warning" role="status">This copy already appears on {repeat}’s record. Edit it before continuing.</p>}
-        <button className="button primary full" type="submit" disabled={blocked || !followUp.trim() || Boolean(repeat)}>Simulate one follow-up</button>
+        {manual && <button className="button outline full" type="button" disabled={!followUp.trim()} onClick={() => copyToClipboard(followUp.trim())}><Copy size={14} /> Copy follow-up</button>}
+        {copyStatus && <p className="simulation-note" role="status">{copyStatus}</p>}
+        <button className="button primary full" type="submit" disabled={blocked || !followUp.trim() || Boolean(repeat)}>{manual ? 'Log manual follow-up' : 'Simulate one follow-up'}</button>
       </form>
-      : <button className="button outline full" type="button" onClick={() => onOutreach('advance')} disabled={blocked}><Clock3 size={14} /> Simulate 24 hours without a reply</button>)}
+      : manual ? <p className="saved-note">Follow-up opens 24 hours after the logged first touch.</p>
+        : <button className="button outline full" type="button" onClick={() => onOutreach('advance')} disabled={blocked}><Clock3 size={14} /> Simulate 24 hours without a reply</button>)}
     {record.status === 'followed' && <p className="saved-note">Follow-up limit reached for this creator.</p>}
-    <button className="button outline full" type="button" onClick={() => onOutreach('reply')} disabled={blocked}>Log sample reply</button>
+    <button className="button outline full" type="button" onClick={() => onOutreach('reply')} disabled={blocked}>{manual ? 'Log interested reply' : 'Log sample reply'}</button>
+    <div className="reply-actions">
+      <button className="text-button" type="button" onClick={() => onOutreach('decline')} disabled={blocked}>Log decline</button>
+      <button className="text-button" type="button" onClick={() => onOutreach('optout')} disabled={blocked || record.optedOut}>Record opt-out</button>
+    </div>
   </div>;
 }
 
@@ -143,11 +197,48 @@ function ReviewPanel({ record, running, blocked, contactRestriction, copyMatch, 
   const [decision, setDecision] = useState('');
   const [note, setNote] = useState('');
   const [copy, setCopy] = useState(() => draftInvitation(record, program));
+  const [writerState, setWriterState] = useState(null);
+  const [writerSource, setWriterSource] = useState('');
+  const [writerCitation, setWriterCitation] = useState('');
+  const writerRequest = useRef(null);
   const decided = ['approved', 'pass', 'hold'].includes(record.status);
   const inOutreach = ['approved', 'contacted', 'followed', 'replied'].includes(record.status);
   const showChecks = record.assessment && !running;
   const noteRequired = Boolean(decision) && (decision !== 'approved' || record.assessment?.label !== 'Contact suggested');
   const repeat = decision === 'approved' ? copyMatch(copy) : null;
+  const evidence = draftEvidence(record);
+  const canDraft = evidence && !contactRestriction && record.assessment?.label === 'Contact suggested';
+  const citedSource = sourceLink(record.sourceUrl ?? '');
+
+  useEffect(() => () => writerRequest.current?.abort(), []);
+
+  async function writeDraft() {
+    if (writerRequest.current || blocked || !canDraft) return;
+    const request = new AbortController();
+    writerRequest.current = request;
+    setWriterState('Loading the local writing model…');
+    setWriterSource('');
+    try {
+      const draft = await generateOpening(evidence, citationOptions(record), { signal: request.signal, onProgress: ({ phase, percent }) =>
+        setWriterState(phase === 'generating' ? 'Writing an opening from the source note…' : `Loading the model · ${percent}%`),
+      });
+      if (draft) {
+        setCopy(invitationFromOpening(record, draft.opening));
+        setDecision('approved');
+        setWriterSource(draft.mode === 'generated' ? 'Local AI' : 'Local AI selected evidence');
+        setWriterCitation(draft.citation ?? evidence);
+        setWriterState(draft.mode === 'generated'
+          ? 'AI draft ready. Check the wording against the evidence.'
+          : 'AI draft ready with a quoted source. Review the selected evidence.');
+      } else {
+        setWriterState('The generated opening did not pass the evidence check. Edit the template or try another profile.');
+      }
+    } catch (error) {
+      if (!request.signal.aborted) setWriterState(error.message + ' The editable template is still available.');
+    } finally {
+      if (writerRequest.current === request) writerRequest.current = null;
+    }
+  }
   return <aside className="panel card" aria-label="Creator details">
     <div className="panel-head">
       <span className="overline"><span className="live-dot" /> CREATOR DETAILS</span>
@@ -164,6 +255,9 @@ function ReviewPanel({ record, running, blocked, contactRestriction, copyMatch, 
           setCopy(draftInvitation({ ...record, ...fields }, program));
           setDecision('');
           setNote('');
+          setWriterState(null);
+          setWriterSource('');
+          setWriterCitation('');
           setEditing(false);
         }} />
         : <>
@@ -176,40 +270,50 @@ function ReviewPanel({ record, running, blocked, contactRestriction, copyMatch, 
 
           {!running && <div className="evidence-block">
             <div className="panel-section"><h3>Evidence</h3>
-              <button className="text-button" type="button" onClick={() => setEditing(true)} disabled={blocked || decided || inOutreach}><Pencil size={13} /> Edit</button>
+              <button className="text-button" type="button" onClick={() => setEditing(true)} disabled={blocked || decided || inOutreach || Boolean(writerRequest.current)}><Pencil size={13} /> Edit</button>
             </div>
             {showChecks ? <ul className="checks">
               {record.assessment.checks.map((item) => <li key={item.label}>
                 {item.tone === 'good' ? <CircleCheck className="good-icon" size={17} /> : <CircleAlert className={`${item.tone}-icon`} size={17} />}
                 <div><strong>{item.label}</strong><p>{item.description}</p></div>
               </li>)}
-              {record.assessment.semantic !== undefined && <li>
+              {record.assessment.semanticExamined && <li>
                 <Sparkles className="good-icon" size={17} />
-                <div><strong>Clip meaning · local AI</strong><p>{record.assessment.semantic
-                  ? `Closest example: ${record.assessment.semantic}. Compare this with the clip note before deciding.`
+                <div><strong>Clip match · MiniLM</strong><p>{record.assessment.semantic
+                  ? `Closest example: ${record.assessment.semantic.label}. Compare this with the clip note before deciding.`
                   : 'The clip note did not clearly match an example.'}</p></div>
               </li>}
             </ul> : <ul className="checks raw">
               <li><div><strong>Profile observation</strong><p>{record.profileNote || 'No profile observation supplied.'}</p></div></li>
               <li><div><strong>{record.sampleTitle || 'Clip note'}</strong><p>{record.sampleNote || 'No clip note supplied.'}</p></div></li>
             </ul>}
+            {citedSource && <a className="source-link" href={citedSource} target="_blank" rel="noreferrer"><ExternalLink size={13} /> Open evidence source</a>}
             {showChecks && record.assessment.semanticUnavailable && <p className="model-warning">Local AI was unavailable. The rubric checks are ready to review.</p>}
           </div>}
 
           {record.status === 'review' && !running && <form className="decision" onSubmit={(event) => {
             event.preventDefault();
-            if (!decision || (decision === 'approved' && (contactRestriction || repeat || !copy.trim()))) return;
+            if (!decision || writerRequest.current || (decision === 'approved' && (contactRestriction || repeat || !copy.trim()))) return;
             if (noteRequired && !note.trim()) {
               const field = event.currentTarget.elements.namedItem('decisionNote');
               field.setCustomValidity('Enter a decision note.');
               field.reportValidity();
               return;
             }
-            onDecision(decision, note.trim(), copy.trim());
+            onDecision(decision, note.trim(), copy.trim(), writerSource);
             setNote('');
             setDecision('');
           }}>
             <div className="panel-section"><h3>Your decision</h3><Status status="review" /></div>
+            {canDraft && <div className="writer-box">
+              <button className="button outline" type="button" onClick={writeDraft} disabled={blocked || Boolean(writerRequest.current)}><Sparkles size={15} /> Draft with AI</button>
+              {writerRequest.current && <button className="text-button" type="button" onClick={() => {
+                writerRequest.current?.abort();
+                writerRequest.current = null;
+                setWriterState('Draft cancelled.');
+              }}>Stop</button>}
+              <p role="status">{writerState ?? 'Runs on this device. First use loads about 140 MB.'}</p>
+            </div>}
             <label className="decision-select">Decision<select required value={decision} onChange={(event) => setDecision(event.target.value)}>
               <option value="" disabled>Choose a decision</option>
               {decisions.map((item) => <option key={item.id} value={item.id} disabled={item.id === 'approved' && Boolean(contactRestriction)}>{item.label}</option>)}
@@ -218,13 +322,14 @@ function ReviewPanel({ record, running, blocked, contactRestriction, copyMatch, 
             {decision === 'approved' && <label className="decision-note">Invitation draft
               <textarea required value={copy} onChange={(event) => setCopy(event.target.value)} maxLength={copyLength} rows="4" />
             </label>}
+            {writerSource && decision === 'approved' && <p className="draft-evidence"><strong>Draft source</strong> {writerCitation}</p>}
             {repeat && <p className="model-warning" role="status">This copy already appears on {repeat}’s record. Edit it before approving.</p>}
             <label className="decision-note">Decision note {noteRequired ? '(required)' : '(optional)'}
               <textarea name="decisionNote" value={note} onChange={(event) => { event.target.setCustomValidity(''); setNote(event.target.value); }} placeholder={decisions.find(({ id }) => id === decision)?.detail ?? 'Add context for the team.'} required={noteRequired} maxLength={noteLength} rows="2" />
             </label>
-            <button className="button primary full" type="submit" disabled={blocked || !decision || Boolean(repeat) || (decision === 'approved' && !copy.trim())}>Save decision <ArrowRight size={15} /></button>
+            <button className="button primary full" type="submit" disabled={blocked || !decision || Boolean(writerRequest.current) || Boolean(repeat) || (decision === 'approved' && !copy.trim())}>Save decision <ArrowRight size={15} /></button>
           </form>}
-          {inOutreach && <OutreachPanel record={record} onOutreach={onOutreach} onReopen={onReopen} blocked={blocked} copyMatch={copyMatch} />}
+          {inOutreach && <OutreachPanel record={record} onOutreach={onOutreach} onReopen={onReopen} blocked={blocked} contactRestriction={contactRestriction} copyMatch={copyMatch} />}
           {decided && !inOutreach && <div className="decision"><div className="panel-section"><h3>Decision saved</h3><Status status={record.status} /></div>
             {record.decisionNote && <p className="saved-note">{record.decisionNote}</p>}
             <button className="button outline full" type="button" onClick={onReopen} disabled={blocked}>Reopen review</button>
@@ -243,13 +348,24 @@ function App() {
   const [message, setMessage] = useState('');
   const [storageIssue, setStorageIssue] = useState(false);
   const [sampleVersion, setSampleVersion] = useState(0);
+  const [importing, setImporting] = useState(false);
+  const [order, setOrder] = useState('priority');
+  const [progress, setProgress] = useState('');
   const lock = useRef(false);
   const panelAnchor = useRef(null);
   const reviewCount = records.filter(({ status }) => status === 'review').length;
   const queue = records.filter(({ status }) => status === 'queued' || status === 'failed');
   const approvedCount = records.filter(({ status }) => status === 'approved').length;
+  const importedCount = records.filter(({ origin }) => origin === 'import').length;
+  const nextPriority = (record) => {
+    if (record.status === 'replied') return 6;
+    if (record.status === 'approved') return 5;
+    if (record.status === 'review') return record.assessment?.priority ?? 2;
+    return record.status === 'queued' ? 1 : 0;
+  };
   const shown = records.filter((record) => (filter === 'all' || record.status === filter)
     && `${record.name} ${record.handle} ${record.platform} ${record.topic} ${record.background}`.toLowerCase().includes(query.trim().toLowerCase()));
+  if (order === 'priority') shown.sort((a, b) => nextPriority(b) - nextPriority(a));
   const current = shown.find(({ id }) => id === selected) ?? shown[0];
 
   useEffect(() => {
@@ -270,33 +386,62 @@ function App() {
     if (lock.current || !ids.length) return;
     lock.current = true;
     setMessage('');
+    setProgress('Reading evidence…');
     setBusy(ids);
     const outcomes = ids.map((id) => {
       const record = records.find((item) => item.id === id);
       try {
         const assessment = assessCreator(record, records, program);
-        return { id, assessment, status: 'review', error: undefined, event: { title: 'Profile checks completed', detail: `${assessment.label} · rubric ${program.rubric}` } };
+        return { id, assessment, status: 'review', error: undefined };
       } catch (error) {
         return { id, assessment: null, status: 'failed', error: error.message, event: { title: 'Profile checks failed', detail: error.message } };
       }
     });
-    const passedChecks = outcomes.filter(({ status }) => status === 'review');
+    const passedChecks = outcomes.filter(({ status, id }) => status === 'review'
+      && !contactBlock(records.find((record) => record.id === id), records));
     if (passedChecks.length) {
-      const insights = await analyzeClips(records.filter(({ id }) => passedChecks.some((outcome) => outcome.id === id)));
+      const insights = await analyzeClips(
+        records.filter(({ id }) => passedChecks.some((outcome) => outcome.id === id)),
+        (done, total) => setProgress(`Compared ${done} of ${total} clip notes`),
+      );
       for (const outcome of passedChecks) {
         if (insights === null) outcome.assessment.semanticUnavailable = true;
-        else if (Object.hasOwn(insights, outcome.id)) outcome.assessment.semantic = insights[outcome.id];
+        else if (Object.hasOwn(insights, outcome.id)) {
+          const record = records.find(({ id }) => id === outcome.id);
+          outcome.assessment = {
+            ...assessCreator(record, records, program, insights[outcome.id]),
+            semanticExamined: true,
+          };
+        }
       }
     }
-    for (const { id, event, ...fields } of outcomes) updateRecord(id, fields, event);
+    const results = new Map(outcomes.map(({ id, ...outcome }) => [id, outcome]));
+    const time = new Date().toISOString();
+    setRecords((prior) => prior.map((record) => {
+      const outcome = results.get(record.id);
+      if (!outcome) return record;
+      const { event, ...fields } = outcome;
+      const assessment = fields.assessment;
+      const entry = event ?? {
+        title: assessment.modelChangedAction ? 'AI surfaced an untagged profile' : 'Profile checks completed',
+        detail: [assessment.label, assessment.semantic?.label, `rubric ${program.rubric}`].filter(Boolean).join(' · '),
+      };
+      return { ...record, ...fields, history: [...record.history, { ...entry, time }] };
+    }));
     const failed = outcomes.filter(({ status }) => status === 'failed').length;
     const ready = outcomes.length - failed;
-    setMessage([ready && `${ready} ready for review.`, failed && `${failed} failed. Check the evidence and retry.`].filter(Boolean).join(' '));
+    const surfaced = outcomes.filter(({ assessment }) => assessment?.modelChangedAction).length;
+    setMessage([
+      ready && `${ready} ready for review.`,
+      surfaced && `AI surfaced ${surfaced} untagged ${surfaced === 1 ? 'profile' : 'profiles'} from clip evidence.`,
+      failed && `${failed} failed. Check the evidence and retry.`,
+    ].filter(Boolean).join(' '));
     if (ids.length === 1 && filter !== 'all') {
       setFilter(outcomes[0].status);
       setSelected(ids[0]);
     }
     setBusy([]);
+    setProgress('');
     lock.current = false;
   }
 
@@ -313,13 +458,21 @@ function App() {
   }
 
   function resetSample() {
-    if (lock.current || !window.confirm('Reset the sample queue? This clears outreach activity, decisions and evidence edits in this browser.')) return;
-    setRecords(initializeRecords(candidates, program));
+    if (lock.current || !window.confirm('Reset the example profiles and their activity? Imported profiles will be kept.')) return;
+    setRecords((prior) => [...initializeRecords(candidates, program), ...prior.filter(({ origin }) => origin === 'import')]);
     setSelected(candidates[0].id);
     setSampleVersion((version) => version + 1);
     showFilter('all');
     setMessage('Sample queue reset.');
     window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+  function commitImport(result) {
+    if (lock.current) return;
+    setRecords((prior) => applyIntake(prior, result));
+    setImporting(false);
+    showFilter('all');
+    if (result.records.length) setSelected(result.records[0].id);
+    setMessage(`${result.records.length} imported. ${result.duplicates.length} duplicate and ${result.rejected.length} invalid rows skipped.`);
   }
 
   return <div className="shell">
@@ -327,7 +480,7 @@ function App() {
     <header className="topbar">
       <div className="brand"><span className="brand-symbol"><SquareStack size={18} /></span><span>Creator Desk</span></div>
       <div className="top-path"><span>Growth</span><ChevronRight size={14} /><span>Creator Ops</span></div>
-      <span className="demo"><FlaskConical size={14} /> Sample workspace</span>
+      <span className="demo"><FlaskConical size={14} /> {importedCount ? 'Local workspace' : 'Sample workspace'}</span>
     </header>
     <main id="main">
       <section className="hero" aria-labelledby="page-title">
@@ -335,15 +488,18 @@ function App() {
         <div className="hero-content">
           <p className="overline"><span className="live-dot" /> CREATOR OPS <span className="hero-slash">/</span> {program.name}</p>
           <h1 id="page-title">Scout to outreach</h1>
-          <p className="hero-description">Turn promising creator profiles into reviewed invitations.</p>
+          <p className="hero-description">Import a scout list, surface promising profiles and review AI-written invitations.</p>
           <details className="brief">
             <summary>Scout brief <ChevronDown size={15} /></summary>
             <div className="brief-content"><strong>{program.summary}</strong><p>Look for a relevant clip or profile experience. Confirm the remaining information in a quick call after a reply.</p></div>
           </details>
         </div>
-        <button type="button" className="button hero-action" disabled={!queue.length || busy.length > 0} onClick={() => run(queue.map(({ id }) => id))}>
-          {busy.length > 0 ? <LoaderCircle size={17} className="spin" /> : <Sparkles size={17} />} {busy.length ? 'Checking…' : 'Check pending'} <ArrowUpRight size={16} className="hero-arrow" />
-        </button>
+        <div className="hero-actions">
+          <button type="button" className="button hero-secondary" onClick={() => setImporting(true)} disabled={busy.length > 0}><Upload size={16} /> Import CSV</button>
+          <button type="button" className="button hero-action" disabled={!queue.length || busy.length > 0} onClick={() => run(queue.map(({ id }) => id))}>
+            {busy.length > 0 ? <LoaderCircle size={17} className="spin" /> : <Sparkles size={17} />} {busy.length ? 'Checking…' : 'Check pending'} <ArrowUpRight size={16} className="hero-arrow" />
+          </button>
+        </div>
       </section>
 
       <section className="metrics" aria-label="Queue summary">
@@ -357,19 +513,23 @@ function App() {
           <span className="metric-text"><strong>{value}</strong><span>{label}</span></span><ArrowDownRight className="metric-arrow" size={15} />
         </button>)}
       </section>
-      <div className="notifications" aria-live="polite" role="status">{message && <span>{message}</span>}{storageIssue && <span>Progress can’t be saved in this browser. Keep this tab open.</span>}</div>
+      <div className="notifications" aria-live="polite" role="status">{(progress || message) && <span>{progress || message}</span>}{storageIssue && <span>Progress can’t be saved in this browser. Keep this tab open.</span>}</div>
 
       <div className="workspace">
         <section className="queue card" aria-labelledby="queue-title">
-          <div className="queue-heading"><div><h2 id="queue-title">Outreach queue</h2><p>Review source evidence, invitations and replies.</p></div><span className="counter">{shown.length} of {records.length}</span></div>
+          <div className="queue-heading"><div><h2 id="queue-title">Outreach queue</h2><p>Review source evidence, invitations and replies.</p></div>
+            <button className="button outline export-button" type="button" onClick={() => downloadCsv('creator-desk-queue.csv', exportQueue(records))} disabled={!records.length}><Download size={14} /> Export CSV</button></div>
           <div className="queue-tools">
             <label className="search"><Search size={17} aria-hidden="true" /><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search creators" aria-label="Search creators" /></label>
             <label className="filter"><ListFilter size={17} aria-hidden="true" /><select value={filter} onChange={(event) => setFilter(event.target.value)} aria-label="Filter by status">
               {filters.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
             </select><ChevronDown size={14} aria-hidden="true" /></label>
+            <label className="filter"><select value={order} onChange={(event) => setOrder(event.target.value)} aria-label="Sort queue">
+              <option value="priority">Next action</option><option value="arrival">Intake order</option>
+            </select><ChevronDown size={14} aria-hidden="true" /></label>
           </div>
           {shown.length ? <div className="table-scroll"><table>
-            <thead><tr><th scope="col">Creator</th><th scope="col" className="channel-col">Channel</th><th scope="col" className="background-col">Profile signal</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Details</span></th></tr></thead>
+            <thead><tr><th scope="col">Creator</th><th scope="col" className="channel-col">Channel</th><th scope="col" className="background-col">Recommendation</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Details</span></th></tr></thead>
             <tbody>{shown.map((record) => <tr key={record.id} className={current?.id === record.id ? 'selected' : ''} onClick={(event) => {
               if (!event.target.closest('button')) selectCreator(record.id);
             }}>
@@ -377,27 +537,27 @@ function App() {
                 <Avatar record={record} /><span><strong>{record.name}</strong><small>{record.handle}</small></span>
               </button></th>
               <td className="channel-col"><Platform name={record.platform} /></td>
-              <td className="background-col">{record.background || '—'}</td>
+              <td className="background-col"><RecommendationCell assessment={record.assessment} /></td>
               <td><Status status={busy.includes(record.id) ? 'running' : record.status} /></td>
               <td className="row-arrow"><ChevronRight size={16} aria-hidden="true" /></td>
             </tr>)}</tbody>
           </table></div> : <div className="empty-queue"><Search size={24} /><h3>No creators match</h3><p>Try a different search or clear the status filter.</p><button className="button outline" type="button" onClick={() => showFilter('all')}>Clear filters</button></div>}
-          <div className="queue-foot"><span><FlaskConical size={14} /> Fictional profiles and evidence</span><span>Outreach simulated</span></div>
+          <div className="queue-foot"><span><FlaskConical size={14} /> {shown.length} of {records.length} profiles{importedCount ? ` · ${importedCount} imported` : ' · fictional examples'}</span><span>Data stays in this browser</span></div>
         </section>
         <div ref={panelAnchor} className="detail-anchor">
           {current ? <ReviewPanel key={`${sampleVersion}-${current.id}`} record={current} running={busy.includes(current.id)} blocked={busy.length > 0} contactRestriction={contactBlock(current, records)} copyMatch={(copy) => repeatedCopy(current, records, copy)}
             onRun={() => run([current.id])}
             onEvidence={(fields) => {
               if (lock.current) return;
-              updateRecord(current.id, { ...fields, status: 'queued', assessment: null, error: undefined }, { title: 'Sample evidence updated', detail: 'Run the profile checks again.' });
+              updateRecord(current.id, { ...fields, status: 'queued', assessment: null, error: undefined }, { title: 'Evidence updated', detail: 'Run the profile checks again.' });
               setSelected(current.id); setFilter('all'); setQuery(''); setMessage('Evidence saved. Run the checks again.');
             }}
-            onDecision={(decision, note, draft) => {
+            onDecision={(decision, note, draft, author) => {
               if (lock.current) return;
               if (decision === 'approved' && (contactBlock(current, records) || !draft || repeatedCopy(current, records, draft))) return;
               updateRecord(current.id, { status: decision, decisionNote: note, draft: decision === 'approved' ? draft : undefined }, {
                 title: statusLabels[decision],
-                detail: decision === 'approved' ? [note, draft].filter(Boolean).join('\n\n') : note,
+                detail: decision === 'approved' ? [author && `Origin: ${author}, approved by reviewer`, note, draft].filter(Boolean).join('\n\n') : note,
               });
               setSelected(current.id); setFilter('all'); setMessage(`${current.name}: ${statusLabels[decision].toLowerCase()}.`);
             }}
@@ -416,6 +576,7 @@ function App() {
             }} /> : <aside className="card empty-detail"><ClipboardCheck size={23} /><h2>Creator details</h2><p>Select a creator to see their evidence and make a decision.</p></aside>}
         </div>
       </div>
+      {importing && <IntakeDialog records={records} onClose={() => setImporting(false)} onImport={commitImport} />}
       <footer>Creator Desk <span>·</span> EveryLab take-home prototype <span>·</span>
         <button className="text-button reset" type="button" onClick={resetSample} disabled={busy.length > 0}>Reset sample</button>
       </footer>

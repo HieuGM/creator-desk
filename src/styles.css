@@ -54,6 +54,9 @@ main { width: min(calc(100% - 48px), 1304px); margin: 28px auto 0; }
 .brief-content p { margin-top: 3px; }
 .button { display: inline-flex; gap: 8px; align-items: center; justify-content: center; min-height: 39px; border: 1px solid transparent; border-radius: 9px; padding: 8px 13px; white-space: nowrap; font-size: 13px; font-weight: 750; }
 .hero-action { color: #123226; background: #c8f3d2; min-height: 44px; padding-inline: 15px; }
+.hero-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 8px; }
+.hero-secondary { min-height: 44px; color: #f4fff7; background: #173e33; border-color: #8ab5a0; }
+.hero-secondary:not(:disabled):hover { background: #285c4c; }
 .hero-action:not(:disabled):hover { background: #e6f9e8; }
 .hero-arrow { margin-left: 4px; }
 .primary { background: var(--green); color: white; }
@@ -82,6 +85,7 @@ main { width: min(calc(100% - 48px), 1304px); margin: 28px auto 0; }
 .queue-heading { display: flex; align-items: flex-start; justify-content: space-between; padding: 20px 19px 14px; }
 .queue-heading h2, .panel h2, .empty-detail h2 { font: 800 20px/1.15 "Manrope Variable", sans-serif; letter-spacing: -.045em; }
 .queue-heading p { margin-top: 4px; color: var(--muted); font-size: 13px; }
+.export-button { min-height: 34px; font-size: 12px; padding-inline: 9px; }
 .counter, .version { color: #52695b; background: #edf2eb; border-radius: 999px; padding: 4px 8px; font-size: 11px; font-weight: 730; white-space: nowrap; }
 .queue-tools { display: flex; gap: 9px; padding: 0 19px 14px; }
 .search, .filter { display: flex; align-items: center; gap: 7px; color: var(--muted); border: 1px solid var(--line); border-radius: 8px; min-height: 37px; padding: 0 10px; background: #fcfdfa; }
@@ -103,6 +107,9 @@ tbody tr.selected { background: #edf5eb; }
 tbody tr.selected th { box-shadow: 3px 0 #347553 inset; }
 .channel-col { white-space: nowrap; }
 .background-col { font-size: 12px; color: var(--muted); }
+.queue-recommendation { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; line-height: 1.28; font-weight: 700; }
+.queue-recommendation.good { color: #216c4b; }
+.queue-recommendation.concern { color: #a1443b; }
 .avatar { width: 33px; height: 33px; display: grid; place-items: center; flex-shrink: 0; border-radius: 10px; font: 800 12px "Manrope Variable", sans-serif; letter-spacing: -.04em; }
 .avatar.large { width: 44px; height: 44px; border-radius: 12px; font-size: 16px; }
 .creator-button { display: flex; align-items: center; gap: 9px; padding: 1px; text-align: left; background: transparent; border: 0; border-radius: 6px; color: var(--ink); }
@@ -152,6 +159,26 @@ tbody tr.selected th { box-shadow: 3px 0 #347553 inset; }
 .concern-icon { color: #9b4939; }
 .checks strong { display: block; font-size: 12px; line-height: 1.25; }
 .checks p { margin-top: 2px; color: var(--muted); font-size: 11.5px; line-height: 1.36; overflow-wrap: anywhere; }
+.source-link { display: inline-flex; align-items: center; gap: 5px; margin: 8px 0 0; color: var(--green); font-weight: 700; font-size: 12px; }
+.writer-box { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; padding: 8px; border-radius: 9px; margin-bottom: 10px; background: #eef5ef; border: 1px solid #d8e7dc; }
+.writer-box .button { min-height: 32px; font-size: 12px; }
+.writer-box p { color: #365b4b; flex-basis: 100%; font-size: 11.5px; line-height: 1.35; }
+.draft-evidence { background: #f7f9f4; border-left: 2px solid #7baa91; padding: 6px 8px; margin-top: 6px; color: var(--muted); overflow-wrap: anywhere; font-size: 11.5px; }
+.calendar-form { margin-top: 10px; }
+.reply-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; }
+.intake-dialog { border: 1px solid #a5c0af; border-radius: 18px; padding: 0; width: min(calc(100vw - 30px), 500px); max-height: calc(100dvh - 30px); box-shadow: 0 20px 80px #102b2455; color: var(--ink); }
+.intake-dialog::backdrop { background: #163a3290; }
+.intake-content { display: grid; gap: 13px; padding: 20px; }
+.intake-heading { display: grid; grid-template-columns: auto 1fr auto; align-items: start; gap: 10px; }
+.intake-heading h2 { margin: 0; font: 800 19px/1.2 "Manrope Variable", sans-serif; letter-spacing: -.035em; }
+.intake-heading p { margin-top: 4px; line-height: 1.25; font-size: 12px; color: var(--muted); }
+.icon-button { border: 1px solid var(--line); background: white; border-radius: 7px; padding: 5px; color: var(--green); }
+.intake-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.input-file { cursor: pointer; position: relative; }
+.input-file input { position: absolute; opacity: 0; inset: 0; cursor: pointer; width: 100%; }
+.input-file:focus-within { outline: 2px solid #31725a; outline-offset: 3px; }
+.intake-preview { display: grid; gap: 4px; border: 1px solid var(--line); border-radius: 10px; padding: 10px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.intake-preview ul { padding-left: 16px; margin: 3px 0; }
 .model-warning { margin-top: 6px; color: #745110; font-size: 11.5px; }
 .decision { border-top: 1px solid var(--line); margin-top: 13px; padding-top: 10px; }
 .decision label, .editor label { display: grid; gap: 3px; font-size: 12px; font-weight: 675; }
@@ -189,7 +216,7 @@ footer span { padding-inline: 3px; }
   .brand { font-size: 15px; }
   .demo { padding: 5px 7px; font-size: 10px; }
   .hero { display: block; padding: 19px 17px; border-radius: 15px; }
-  .hero-action { margin-top: 12px; }
+  .hero-actions { margin-top: 12px; }
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-top: 9px; }
   .metric { padding: 8px; gap: 8px; }
   .metric-icon { width: 32px; height: 32px; border-radius: 8px; }
@@ -198,7 +225,8 @@ footer span { padding-inline: 3px; }
   .metric-text span { font-size: 11px; }
   .metric-arrow { display: none; }
   .queue-heading { padding: 14px 12px 10px; }
-  .queue-tools { padding: 0 12px 10px; gap: 5px; }
+  .queue-tools { padding: 0 12px 10px; gap: 5px; flex-wrap: wrap; }
+  .queue-tools .search { flex-basis: 100%; }
   .filter { padding-inline: 6px; }
   .filter select { font-size: 12px; }
   .background-col, .channel-col { display: none; }

@@ -3,52 +3,71 @@ const cleanCopy = (copy) => copy.trim().toLowerCase().replace(/\s+/g, ' ');
 const day = 86_400_000;
 const check = (label, tone, description) => ({ label, tone, description });
 
+export const accountKey = (record) => `${record.platform.toLowerCase()}:${cleanHandle(record.handle)}`;
+export const evidenceReferenceDate = (record, brief) => record.origin === 'import'
+  ? new Date().toISOString().slice(0, 10)
+  : brief.asOf;
+
 export function contactBlock(record, records) {
-  if (record.optedOut) return { label: 'Do not contact', reason: 'The contact history records an opt-out.' };
-  const duplicate = records.find((candidate) => candidate.id !== record.id
-    && candidate.platform === record.platform && cleanHandle(candidate.handle) === cleanHandle(record.handle));
+  const accounts = records.filter((candidate) => accountKey(candidate) === accountKey(record));
+  if (record.optedOut || accounts.some((candidate) => candidate.optedOut)) {
+    return { label: 'Do not contact', reason: 'The contact history records an opt-out for this account.' };
+  }
+  const duplicate = accounts.find((candidate) => candidate.id !== record.id);
   if (duplicate) return { label: 'Check duplicate', reason: `The same ${record.platform} handle is listed for ${duplicate.name}.` };
   return null;
 }
 
-export function assessCreator(record, records, brief) {
+export function assessCreator(record, records, brief, semantic = null) {
   const observed = Date.parse(record.observedOn);
-  const age = Math.floor((Date.parse(brief.asOf) - observed) / day);
-  if (!Number.isFinite(age) || age < 0 || new Date(observed).toISOString().slice(0, 10) !== record.observedOn) {
+  const age = record.observedOn ? Math.floor((Date.parse(evidenceReferenceDate(record, brief)) - observed) / day) : null;
+  if (age !== null && (!Number.isFinite(age) || age < 0 || new Date(observed).toISOString().slice(0, 10) !== record.observedOn)) {
     throw new Error('Check the evidence date, then run the checks again.');
   }
 
   const block = contactBlock(record, records);
-  const hasClip = Boolean(record.sampleTitle.trim() && record.sampleNote.trim());
+  const hasClip = Boolean(record.sampleNote.trim());
   const clipFit = hasClip && brief.topics.includes(record.topic) && brief.formats.includes(record.format);
+  const allowsModel = (!record.topic || brief.topics.includes(record.topic)) && (!record.format || brief.formats.includes(record.format));
+  const modelFit = hasClip && allowsModel && semantic?.aligned === true;
   const hasBackground = Boolean(record.background && record.profileNote.trim());
   const backgroundFit = hasBackground && brief.backgrounds.includes(record.background);
+  const recent = age !== null && age <= 30;
   const checks = [
     hasClip
-      ? check('Video sample', clipFit ? 'good' : 'concern', `“${record.sampleTitle}” · ${record.sampleNote}`)
+      ? check('Video sample', clipFit || modelFit ? 'good' : 'caution', [record.sampleTitle && `“${record.sampleTitle}”`, record.sampleNote].filter(Boolean).join(' · '))
       : check('Video sample', 'caution', 'No clip observation recorded. One current profile signal can still justify contact.'),
     hasBackground
       ? check('Profile signal', backgroundFit ? 'good' : 'caution', `${record.background} · ${record.profileNote}`)
       : check('Profile signal', 'caution', 'Background is unconfirmed. Check it on the call if the clip supports contact.'),
-    check('Evidence date', age <= 30 ? 'good' : 'caution', age <= 30
-      ? `Observed ${age === 0 ? 'on the sample date' : `${age} days before the sample date`}.`
-      : `Observed ${age} days before the sample date. Refresh the evidence before reaching out.`),
+    check('Evidence date', recent ? 'good' : 'caution', recent
+      ? (age === 0 ? 'Observed today in this scenario.' : `Observed ${age} days before review.`)
+      : (age === null ? 'Capture date missing. Verify that the evidence is current.' : `Observed ${age} days before review. Refresh the evidence.`)),
     block
       ? check('Contact history', 'concern', block.reason)
       : check('Contact history', 'good', 'No exact handle collision on this channel or opt-out in the sample queue.'),
   ];
-  if (block) return { label: block.label, tone: 'concern', next: block.reason, checks };
-  if (age > 30) return { label: 'Refresh evidence', tone: 'caution', next: 'Find a current clip or profile signal before approving an invitation.', checks };
-  if (clipFit || backgroundFit) {
-    return { label: 'Contact suggested', tone: 'good', next: 'Review the invitation. Confirm goals, availability and fit in a quick call after a reply.', checks };
+  if (block) return { label: block.label, tone: 'concern', next: block.reason, checks, priority: 1 };
+  if (!recent) return { label: 'Refresh evidence', tone: 'caution', next: 'Find a current clip or profile signal before approving an invitation.', checks, priority: 2, semantic };
+  if (clipFit || modelFit || backgroundFit) {
+    const modelChangedAction = modelFit && !clipFit && !backgroundFit;
+    return {
+      label: 'Contact suggested', tone: 'good', priority: 4, checks, semantic, modelChangedAction,
+      next: modelChangedAction
+        ? 'The model found a relevant example in the untagged clip note. Verify the observation and review an invitation.'
+        : 'Review the invitation. Confirm goals, availability and fit in a quick call after a reply.',
+    };
   }
-  return { label: 'Find a stronger signal', tone: 'caution', next: 'Look for a relevant sample or documented profile experience before inviting this creator.', checks };
+  return {
+    label: 'Find a stronger signal', tone: 'caution', priority: 3, checks, semantic,
+    next: 'Look for a relevant sample or documented profile experience before inviting this creator.',
+  };
 }
 
 export function draftInvitation(record, brief) {
   const first = record.name.split(' ')[0];
-  const reason = record.sampleTitle && record.sampleNote
-    && brief.topics.includes(record.topic) && brief.formats.includes(record.format)
+  const taggedClip = brief.topics.includes(record.topic) && brief.formats.includes(record.format);
+  const reason = record.sampleTitle && record.sampleNote && (taggedClip || record.assessment?.modelChangedAction)
     ? `I saw your clip “${record.sampleTitle}” while looking for creators who explain student workflows.`
     : 'I came across your profile while looking for creators for a student campaign.';
   return `Hi ${first}! ${reason} We’re looking for short videos that show a useful study habit or tool. Would you be open to a quick call about the project and the trial?`;
@@ -67,23 +86,46 @@ export function repeatedCopy(record, records, copy) {
   return match?.name ?? null;
 }
 
-export function outreachUpdate(record, records, action, copy = '') {
+export function followUpAvailable(record, now = Date.now()) {
+  if (record.status !== 'contacted') return false;
+  return record.origin === 'import'
+    ? Number.isFinite(Date.parse(record.firstTouchAt)) && now - Date.parse(record.firstTouchAt) >= day
+    : Boolean(record.followUpDue);
+}
+
+export function outreachUpdate(record, records, action, copy = '', now = Date.now()) {
   const block = contactBlock(record, records);
   const message = copy.trim();
+  const manual = record.origin === 'import';
   switch (action) {
     case 'initial':
       if (block || record.status !== 'approved' || !record.draft?.trim() || repeatedCopy(record, records, record.draft)) return null;
-      return { status: 'contacted', followUpDue: false, title: 'Initial outreach simulated', detail: record.draft };
+      return {
+        status: 'contacted', followUpDue: false, firstTouchAt: new Date(now).toISOString(),
+        title: manual ? 'Initial outreach logged' : 'Initial outreach simulated', detail: record.draft,
+      };
     case 'advance':
-      if (block || record.status !== 'contacted' || record.followUpDue) return null;
+      if (manual || block || record.status !== 'contacted' || record.followUpDue) return null;
       return { followUpDue: true, title: 'Simulated 24 hours elapsed', detail: 'No reply in the sample scenario. One follow-up is available.' };
     case 'followup':
-      if (block || record.status !== 'contacted' || !record.followUpDue || !message
+      if (block || !followUpAvailable(record, now) || !message
         || repeatedCopy(record, records, message) || (record.draft && cleanCopy(record.draft) === cleanCopy(message))) return null;
-      return { status: 'followed', followUpDue: false, followUpCopy: message, title: 'Follow-up simulated', detail: message };
+      return {
+        status: 'followed', followUpDue: false, followUpCopy: message,
+        title: manual ? 'Follow-up logged' : 'Follow-up simulated', detail: message,
+      };
     case 'reply':
+      if (block || !['contacted', 'followed'].includes(record.status)) return null;
+      return {
+        status: 'replied', followUpDue: false,
+        title: manual ? 'Interested reply logged' : 'Sample reply logged', detail: 'Growth can arrange a quick call.',
+      };
+    case 'decline':
       if (!['contacted', 'followed'].includes(record.status)) return null;
-      return { status: 'replied', followUpDue: false, title: 'Sample reply logged', detail: 'Next owner: Growth. Arrange a quick call.' };
+      return { status: 'pass', followUpDue: false, title: 'Declined reply logged', detail: 'This outreach sequence is closed.' };
+    case 'optout':
+      if (record.optedOut || !['approved', 'contacted', 'followed', 'replied'].includes(record.status)) return null;
+      return { status: 'pass', optedOut: true, followUpDue: false, title: 'Opt-out recorded', detail: 'Future outreach for this account is blocked.' };
     default:
       return null;
   }

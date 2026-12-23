@@ -1,19 +1,24 @@
 # Creator Desk
 
-Creator Desk takes pre-scouted sample profiles through invitation review and simulated outreach. One useful signal can justify contact. A teammate keeps ownership of the message and the quick call that follows a reply.
+Creator Desk turns a scout list into an evidence-based outreach queue. It accepts real CSV inputs, uses a model to surface promising profiles with untagged evidence, suggests an invitation opening, and hands an interested reply off to a quick call.
 
-[Open the live demo](https://hieugm.github.io/creator-desk/) · Sample data, no sign-in.
+[Open the live workspace](https://hieugm.github.io/creator-desk/)
 
-![Outreach queue and evidence for a sample creator](docs/creator-desk.png)
+![Creator Desk showing the outreach queue and an AI-assisted invitation](docs/creator-desk.png)
 
-## Try the workflow
+## Walk through it
 
-1. Open the **Scout brief**, then choose **Check pending**. Compare **Nina** (relevant clip, background unconfirmed), **Leo** (duplicate handle), and **Ivy** (opt-out).
-2. Open **Jules**, choose **Approve draft**, edit the invitation, and save. Then choose **Simulate outreach**.
-3. Log a sample reply to hand off to a quick call. To try the no-reply path, simulate 24 hours passing and review the one available follow-up. The reply closes the follow-up path.
-4. Review **Activity** to see the exact approved draft, simulated touches, and reply. Reload to confirm persistence. **Reset sample** clears this browser’s progress.
+1. Choose **Check pending**, then open **Nina Torres**. MiniLM recognizes campus-study evidence in the clip note and moves Nina from **Find a stronger signal** to **Contact suggested**. The background field remains open for the call.
+2. Open **Leo Park** or **Ivy Morgan** to inspect the duplicate and opt-out blocks. Then open **Jules Rivera** and choose **Draft with AI**. This runs SmolLM2 locally to write a personalized opening. The first use loads about 140 MB of model files. Review the generated copy and its source note before saving.
+3. Use **Import CSV** to download a template or preview rows from a scout spreadsheet. Name, platform and handle are required. Give notes and an observation date when available. A current, relevant untagged clip can move directly to invitation review. Matching accounts are skipped and imported opt-outs apply to known records.
+4. Imported records support **Copy invitation** and **Log manual send**. The tool tracks one follow-up after 24 hours and mutually exclusive reply, decline or opt-out outcomes. Sample records use simulated touches and an explicit clock advance.
+5. Use **Export CSV** to hand the reviewed queue back to a spreadsheet. An interested reply unlocks a 15-minute calendar file for the time the reviewer chooses.
 
-For failure recovery, edit a pending creator’s evidence date to a date after December 22, 2026 and run the checks. Correct the date and retry. A blocked model download shows a separate fallback while rubric checks remain available.
+## What the agent does
+
+- **Evidence triage.** MiniLM embeds the clip note and compares it with examples inside and outside the brief. A small margin or low similarity yields no recommendation from the model. Freshness, opted-out accounts, and exact same-channel collisions stay explicit in the rubric. The model can suggest contact, and the reviewer must approve a draft.
+- **Grounded drafting.** SmolLM2 makes up to two attempts at an opening. A lexical guard checks unsupported terms and numbers, links and marketing claims. If both are rejected, the model chooses among exact excerpts from the source note. The workspace shows the draft and source, and retains the editable template after cancellation or runtime failure.
+- **Operational handoff.** Reviewed messages and contact events persist in this browser. Clipboard, CSV and calendar files support manual work in the reviewer’s existing tools. The workspace has a 120-profile limit and uses a 30-day review window. Social accounts and messages are operated outside the app.
 
 ## Run locally
 
@@ -25,12 +30,10 @@ npm run setup:model
 npm run dev
 ```
 
-Open [Creator Desk on localhost](http://127.0.0.1:4173/). Setup pairs the included quantized MiniLM weights with the pinned WebAssembly runtime. Run `npm test` to check evidence thresholds, contact restrictions, duplicate copy and outreach transitions. Run `npm run build` after setup and serve `dist` over HTTP or HTTPS. GitHub Actions checks and builds the app before deploying from `main`.
+Open [Creator Desk locally](http://127.0.0.1:4173/). Setup fetches the pinned model weights that are not already present and copies the WebAssembly runtime. No API key is used. Run `npm test` for rubric, import, consent, drafting-guard and outreach-state checks. Run `npm run build` to produce the static site in `dist`. The GitHub Actions workflow builds and publishes it to Pages.
 
-## Scope and assumptions
+The current brief is for a student-creator program. The labels and guard are supporting signals, with reviewer judgment required for copy and fit. The next pilot step is to measure precision and time saved on labeled real evidence before adding shared history or an approved channel connector.
 
-- **Working checks.** The rubric compares clip and profile evidence with the sample brief, checks freshness, detects exact same-channel handle collisions and respects opt-outs. MiniLM compares clip notes with examples in a browser worker and abstains on ambiguous matches. Evidence labels stay visible, and reviewers can edit the invitation before approving it. Exact repeated message copy is checked after case and whitespace normalization.
-- **Simulation.** Profiles, contact history, sends, time passage and replies are fictional. The 24-hour wait is a demo setting. One follow-up is available while the creator has not replied. Activity lives in this browser. There are no social connectors or message-send APIs.
-- **Next.** Pilot with an approved scout dataset, confirm the targeting rubric with operators, and sample the relevance of proposed contacts. Add authenticated shared storage, identity reconciliation across channels and a durable outbox before trying a live channel.
+Browser acceptance checks covered CSV import and reject counts, two model-surfaced untagged profiles, an unrelated clip, a duplicate block, a model-selected invitation excerpt, manual outreach logging, opt-out-aware follow-up, clipboard, spreadsheet and calendar exports, reload persistence, and the writing-model failure path. These are fixture tests, with no claim about live reply rates.
 
 See [model and runtime notices](MODEL-NOTICE.md).
