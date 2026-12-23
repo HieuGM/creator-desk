@@ -27,8 +27,10 @@ async function load(base) {
 
 self.onmessage = async ({ data: { task, clips, options, text, base } }) => {
   try {
+    if (!setup) self.postMessage({ phase: 'loading-model' });
     setup ??= load(base);
     const vectorize = await setup;
+    self.postMessage({ phase: 'model-ready' });
     if (task === 'reply') {
       replyReferences ??= await vectorize(replyExamples.map(([, example]) => example));
       const [vector] = await vectorize(text);

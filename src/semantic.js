@@ -45,9 +45,9 @@ function send(job, onProgress) {
       };
       checkTimeout();
       worker.onmessage = ({ data }) => {
-        if (data.progress) {
+        if (data.phase || data.progress) {
           checkTimeout();
-          onProgress(data.progress, data.total);
+          onProgress(data);
         } else {
           finish(data.unavailable ? null : data.result, data.unavailable);
         }

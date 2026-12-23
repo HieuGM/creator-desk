@@ -416,7 +416,9 @@ function App() {
     if (passedChecks.length) {
       const insights = await analyzeClips(
         records.filter(({ id }) => passedChecks.some((outcome) => outcome.id === id)),
-        (done, total) => setProgress(`Compared ${done} of ${total} clip notes`),
+        ({ phase, progress: done, total }) => setProgress(phase === 'loading-model'
+          ? 'Loading MiniLM in this browser. The first scan takes longer.'
+          : phase === 'model-ready' ? 'Comparing clip notes with the scout brief…' : `Compared ${done} of ${total} clip notes`),
       );
       for (const outcome of passedChecks) {
         const record = records.find(({ id }) => id === outcome.id);
