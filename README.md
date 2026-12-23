@@ -20,6 +20,12 @@ Creator Desk turns a scout list into an outreach queue. It reads clip observatio
 - **Reply triage.** Pasting a reply and choosing **Analyze reply** saves it and pauses follow-up. The app uses MiniLM to suggest an action and checks explicit opt-out wording first. The reviewer owns the next step. Reply text, suggested intent and review status export with the queue.
 - **Workspace.** Data stays in the current browser. The English-language pilot supports up to 120 profiles and a 30-day evidence window. Outreach is sent manually through the relevant platform.
 
+## Model and deployment decision
+
+`all-MiniLM-L6-v2` is a sentence encoder that maps short text to 384-dimensional embeddings. A Web Worker runs the quantized ONNX model, mean-pools the token representations, normalizes each vector and ranks the brief and reply examples by cosine similarity. Screening requires a minimum similarity and a margin over the highest-scoring conflicting example. The app uses templates for invitations and keeps consent and duplicate checks in explicit rules. [MiniLM model card](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) · [ONNX Runtime Web](https://onnxruntime.ai/docs/tutorials/web/)
+
+The pilot runs inference in the browser so reviewers can use the GitHub Pages link without a key or backend. Notes and replies stay on the device. This shifts the initial model and runtime download to the browser, so the first scan takes longer. A hosted model would need server-side credentials and request controls. [GitHub Pages overview](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages)
+
 ## Run locally
 
 Use Node.js 22.12 or newer.
@@ -41,5 +47,7 @@ In a 12-profile synthetic review, the previous version proposed six contacts, th
 | [Initial screening set](docs/reviewer-cases.json) | 9/12 with the previous model, 9/12 with the revised model blocked, 12/12 with the complete revision |
 | [Second screening set](docs/reviewer-holdout.json) | 9/10 first pass. A tagged gaming clip exposed the need to require corroboration when the model abstains. The rerun reached 10/10. |
 | Creator replies | 8/8 expected actions across terms, timing, scheduling, decline, opt-out and an ambiguous reply. Checked that a logged reply pauses follow-up, survives reload and exports with the queue. |
+
+I would next compare the app with manual screening on a labeled set of English and Vietnamese observations. I would track reviewer time, missed eligible profiles and unsuitable contact suggestions. A hosted model would be worth evaluating if it measurably improves multilingual routing or the invitation quality.
 
 See [model and runtime notices](MODEL-NOTICE.md).
